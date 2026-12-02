@@ -238,6 +238,9 @@ pre{white-space:pre-wrap;word-break:break-all;background:var(--tint);border:1px 
       <label>Hasta<input id="hh" type="date" onchange="cargarHist()"></label>
       <label>Variable<select id="hvar" onchange="cargarHist()"></select></label>
     </div>
+    <div class="row" style="margin-top:6px">
+      <label class="chk"><input type="checkbox" id="h_ini" checked onchange="cargarHist()">Solo desde el inicio de operación (oculta los datos anteriores, de pruebas y calibraciones)</label>
+    </div>
     <p class="mut">Cada variable tiene su propia gráfica. La estación filtra el ruido (mediana de lecturas) y guarda cada variable con su propio criterio: temperaturas cuando cambian 0,3–0,5 °C o cada 15 min; pH y TDS cuando cambian 0,05 / 10 ppm o cada 10 min; nivel cada 0,5 cm (cada 30 s llenando); caudal de entrada cada 10 s mientras llena; caudal de la bomba como promedio cada 15 min, para ver si el filtro se va tapando. Los valores físicamente imposibles (picos de ruido) no se grafican. Debajo de cada gráfica: mínimo, máximo, última lectura y cuánto cambió en el periodo.</p>
     <p id="hNota" class="mut"></p>
   </div>
@@ -896,7 +899,9 @@ const contratosLote=k=>Object.values(subs).flatMap(m=>Object.values(m)).filter(x
 const itemsSel=()=>rol==='esp'?(miEst?[['e',miEst]]:[]):[...[...selE].map(i=>['e',i]),...[...selL].filter(k=>lotes[k]).map(k=>['l',k])];
 const estDe=([t,id])=>t==='e'?id:lotes[id].estacionId;
 const nomItem=([t,id])=>t==='l'?`${lotes[id].nombre} (${nombreEst(lotes[id].estacionId)})`:nombreEst(id);
-const enItem=(it,ms)=>it[0]==='e'||contratosLote(it[1]).some(c=>ms>=c.fechaInicio&&ms<=c.fechaFin);
+// Inicio de operación de cada estación (lo informa la ESP32); con la casilla marcada no se muestra lo anterior
+const inicioDe=st=>$('h_ini')?.checked?((ests[st]?.estado?.acumulado?.inicio||0)*1000):0;
+const enItem=(it,ms)=>ms>=inicioDe(estDe(it))&&(it[0]==='e'||contratosLote(it[1]).some(c=>ms>=c.fechaInicio&&ms<=c.fechaFin));
 
 let tH=null, charts=[], evChart=null, evDatos=[], evRango=[0,0], cargaN=0;
 const PAL=['#d62f4b','#2f6b4a','#2563eb','#e08a00','#3b6fd4','#8a3fb5','#0d9488','#9a6b3c'];
@@ -904,8 +909,8 @@ function cargarHist(){
   const items=itemsSel(), [a,b]=rango('hd','hh'), vsel=$('hvar').value, n=++cargaN;
   const sts=[...new Set(items.map(estDe))];
   Promise.all([
-    Promise.all(sts.map(e=>leer(qHist(e,a,b,3000)).then(r=>[e,r]))),
-    Promise.all(sts.map(e=>leer(qEv(e,a,b,3000)).then(r=>[e,r])))
+    Promise.all(sts.map(e=>leer(qHist(e,Math.max(a,inicioDe(e)||-Infinity),b,3000)).then(r=>[e,r]))),
+    Promise.all(sts.map(e=>leer(qEv(e,Math.max(a,inicioDe(e)||-Infinity),b,3000)).then(r=>[e,r])))
   ]).then(([rh,re])=>{
     if(n!==cargaN)return;                       // llegó una carga más nueva
     const datos=Object.fromEntries(rh), ev=Object.fromEntries(re);
@@ -929,11 +934,15 @@ function cargarHist(){
     items.forEach(it=>(ev[estDe(it)]||[]).forEach(x=>{const key=estDe(it)+'|'+x.t+'|'+x.eq+'|'+x.on;
       if(!vistos.has(key)&&enItem(it,x.t*1000)){vistos.add(key);evDatos.push({...x,est:estDe(it)})}}));
     evDatos.sort((p,q)=>p.t-q.t);
-    evRango=[a>-Infinity?a:(evDatos[0]?.t*1000||Date.now()-DAY),Math.min(b,Date.now())];
+    const iniMin=Math.min(...sts.map(inicioDe).filter(x=>x>0),Infinity);
+    let desde=a;if(iniMin<Infinity)desde=Math.max(desde,iniMin);if(desde===-Infinity)desde=evDatos[0]?.t*1000||Date.now()-DAY;
+    evRango=[desde,Math.min(b,Date.now())];
     pintarEventos();
     pintarAcum();
     const sinDatos=filas.filter(f=>!f.rows.length).map(f=>f.nom);
-    $('hNota').textContent=!items.length?'Selecciona lotes o estaciones para ver las gráficas.':(sinDatos.length?'Sin lecturas en el periodo para: '+sinDatos.join(', ')+' (un lote solo tiene lecturas durante su contrato).':'');
+    const desdeTxt=$('h_ini').checked?sts.map(e=>inicioDe(e)?`${nombreEst(e)} desde ${fFecha(inicioDe(e))}`:`${nombreEst(e)}: aún sin inicio de operación (se muestra todo)`).join(' · '):'';
+    $('hNota').textContent=!items.length?'Selecciona lotes o estaciones para ver las gráficas.':
+      ((desdeTxt?'Mostrando '+desdeTxt+'. ':'')+(sinDatos.length?'Sin lecturas en el periodo para: '+sinDatos.join(', ')+' (un lote solo tiene lecturas durante su contrato).':''));
   });
 }
 
@@ -959,8 +968,7 @@ function marcarInicio(i){
   if(!confirm(`¿Marcar AHORA como inicio de operación de ${nombreEst(i)}? Los totales (encendidos, tiempos, mL y litros) vuelven a cero desde este momento. El historial detallado no se borra.`))return;
   db.ref('/estaciones/'+i+'/calibracion/operacion').set({ver:Date.now(),orden:'iniciar'});log('Inicio de operación marcado: totales en cero','estacion',i)}
 function verDesdeInicio(i){const a=ests[i]?.estado?.acumulado;if(!a?.inicio)return;
-  const d=new Date(a.inicio*1000), z=n=>String(n).padStart(2,'0');
-  $('hd').value=`${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}`;$('hh').value='';cargarHist();
+  $('h_ini').checked=true;$('hd').value='';$('hh').value='';cargarHist();
   setTimeout(()=>$('evRes').scrollIntoView({behavior:'smooth',block:'start'}),400)}
 function filasAcum(a){
   const f=(v,d)=>v===undefined||v===null||isNaN(v)?'—':Number(v).toFixed(d);
@@ -1046,8 +1054,9 @@ async function descargarExcel(){
       const delLote=Object.entries(lotes).filter(([,l])=>l.estacionId===id);
       const actEn=ms=>delLote.filter(([k])=>en(k,ms).length);
       const vale=act=>selE.has(id)||act.some(([k])=>selL.has(k));   // estación elegida O lote elegido activo en ese momento
-      (await leer(qHist(id,a,b,50000))).forEach(x=>{const ms=x.t*1000,act=actEn(ms);if(vale(act))filas.push({ms,id,act,x})});
-      (await leer(qEv(id,a,b,50000))).forEach(x=>{const ms=x.t*1000,act=actEn(ms);if(vale(act))evs.push({ms,id,act,x})});
+      const desde=Math.max(a,inicioDe(id)||-Infinity);       // misma casilla "solo desde el inicio de operación"
+      (await leer(qHist(id,desde,b,50000))).forEach(x=>{const ms=x.t*1000,act=actEn(ms);if(ms>=inicioDe(id)&&vale(act))filas.push({ms,id,act,x})});
+      (await leer(qEv(id,desde,b,50000))).forEach(x=>{const ms=x.t*1000,act=actEn(ms);if(ms>=inicioDe(id)&&vale(act))evs.push({ms,id,act,x})});
     }
     if(!filas.length&&!evs.length){msg.textContent='No hay datos con esos filtros.';return}
     filas.sort((p,q)=>p.ms-q.ms||p.id.localeCompare(q.id));evs.sort((p,q)=>p.ms-q.ms||p.id.localeCompare(q.id));
@@ -1078,7 +1087,7 @@ async function descargarExcel(){
       'Promedio por vez (s)':r.n?num(r.on/r.n,1):'','Vez más larga (s)':num(r.max,1),'Apagado promedio entre usos (min)':r.offN?num(r.offT/r.offN/60,1):'',
       'Agua entrada (L)':r.eq==='Electrovalvula'&&r.hayL?num(r.l,1):'','Agua circulada (L)':r.eq==='BombaPrincipal'&&r.hayL?num(r.l,0):'',
       'Nivel subió con la válvula (cm)':r.eq==='Electrovalvula'&&r.hayCm?num(r.dCm,1):''}));
-    const filtros=[['Periodo desde',$('hd').value||'(sin límite)'],['Periodo hasta',$('hh').value||'(sin límite)'],
+    const filtros=[['Periodo desde',$('hd').value||'(sin límite)'],['Periodo hasta',$('hh').value||'(sin límite)'],['Solo desde el inicio de operación',$('h_ini').checked?[...ids].map(id=>`${nombreEst(id)}: ${inicioDe(id)?fh(inicioDe(id)):'sin inicio'}`).join(', '):'no'],
       ['Estaciones',[...selE].map(nombreEst).join(', ')||'—'],['Lotes',[...selL].map(k=>lotes[k]?.nombre).filter(Boolean).join(', ')||'—'],['Generado',fh(Date.now())],
       ['Nota','Nivel = distancia del sensor al agua: si baja la distancia, sube el agua. Volumen según la calibración del agua del tanque.']];
     const hoja=(rows,vacio)=>XLSX.utils.json_to_sheet(rows.length?rows:[{'':vacio}]);
