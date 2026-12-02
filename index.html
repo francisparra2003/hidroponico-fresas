@@ -246,7 +246,10 @@ pre{white-space:pre-wrap;word-break:break-all;background:var(--tint);border:1px 
   <h2>Bombas y electroválvula</h2>
   <div class="card">
     <p class="mut">Cada vez que un relé se enciende o se apaga queda registrado: cuánto tiempo estuvo encendido, cuánto estuvo apagado antes, el agua que entró por la electroválvula (sensor 1), el agua que circuló con la bomba del tanque (sensor 2) y cuánto subió o bajó el nivel. Usa la misma selección y el mismo periodo de arriba.</p>
-    <h4 class="sub">Resumen por equipo</h4>
+    <h4 class="sub">Totales desde el inicio de operación</h4>
+    <p class="mut">Los cuenta la estación desde el día y hora en que empezó a operar (en manual y en automático) y los guarda en su memoria, así que no se pierden si se va el internet o la luz. "Marcar nuevo inicio" los pone en cero desde ese momento, por ejemplo al empezar un cultivo nuevo.</p>
+    <div id="acumBox"></div>
+    <h4 class="sub">Resumen por equipo (periodo elegido arriba)</h4>
     <div id="evRes" class="tbw"></div>
     <h4 class="sub">Línea de tiempo (barras = encendido)</h4>
     <div id="evChartBox" style="position:relative;height:260px"><canvas id="evChart"></canvas></div>
@@ -928,6 +931,7 @@ function cargarHist(){
     evDatos.sort((p,q)=>p.t-q.t);
     evRango=[a>-Infinity?a:(evDatos[0]?.t*1000||Date.now()-DAY),Math.min(b,Date.now())];
     pintarEventos();
+    pintarAcum();
     const sinDatos=filas.filter(f=>!f.rows.length).map(f=>f.nom);
     $('hNota').textContent=!items.length?'Selecciona lotes o estaciones para ver las gráficas.':(sinDatos.length?'Sin lecturas en el periodo para: '+sinDatos.join(', ')+' (un lote solo tiene lecturas durante su contrato).':'');
   });
@@ -950,6 +954,29 @@ function resumenEventos(lista){
 const aguaTxt=(eq,l)=>eq==='Electrovalvula'?`entraron ${nf(l,1)} L`:eq==='BombaPrincipal'?`circularon ${nf(l,0)} L`:nf(l,1)+' L';
 const nivelTxt=(cm,l,hayL)=>`${cm>0?'subió':cm<0?'bajó':'sin cambio'} ${nf(Math.abs(cm),1)} cm${hayL?` (${sg(l,0)} L)`:''}`;
 
+// ---- Totales desde el inicio de operación (los cuenta la ESP32 y los guarda en su memoria) ----
+function marcarInicio(i){
+  if(!confirm(`¿Marcar AHORA como inicio de operación de ${nombreEst(i)}? Los totales (encendidos, tiempos, mL y litros) vuelven a cero desde este momento. El historial detallado no se borra.`))return;
+  db.ref('/estaciones/'+i+'/calibracion/operacion').set({ver:Date.now(),orden:'iniciar'});log('Inicio de operación marcado: totales en cero','estacion',i)}
+function verDesdeInicio(i){const a=ests[i]?.estado?.acumulado;if(!a?.inicio)return;
+  const d=new Date(a.inicio*1000), z=n=>String(n).padStart(2,'0');
+  $('hd').value=`${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}`;$('hh').value='';cargarHist();
+  setTimeout(()=>$('evRes').scrollIntoView({behavior:'smooth',block:'start'}),400)}
+function filasAcum(a){
+  const f=(v,d)=>v===undefined||v===null||isNaN(v)?'—':Number(v).toFixed(d);
+  return EQ.map(([k,n])=>{const x=a[k]||{}, extra=k==='Electrovalvula'?`entraron ${f(a.litrosEntrada,1)} L`:k==='BombaPrincipal'?`circularon ${f(a.litrosCirc,0)} L`:(x.ml!==undefined?`${f(x.ml,1)} mL dosificados`:'—');
+    return {k,n,veces:x.n||0,seg:+x.seg||0,extra}})}
+function pintarAcum(){
+  const sts=[...new Set(itemsSel().map(estDe))];
+  $('acumBox').innerHTML=sts.length?sts.map(i=>{const a=ests[i]?.estado?.acumulado;
+    if(!a)return `<p class="mut"><b>${esc(nombreEst(i))}</b>: la estación aún no informa totales (llegan con el firmware nuevo).</p>`;
+    const desde=a.inicio?new Date(a.inicio*1000):null, dias=desde?(Date.now()-desde)/864e5:0;
+    return `<p style="margin:6px 0"><b>${esc(nombreEst(i))}</b> · desde <b>${desde?fFecha(desde.getTime()):'—'}</b>${desde?` <span class="mut">(hace ${dias<1?durTxt(dias*86400):dias.toFixed(1)+' días'})</span>`:''}</p>
+      <div class="tbw"><table class="tb"><tr><th>Equipo</th><th class="n">Encendidos</th><th class="n">Tiempo encendido</th><th class="n">% del tiempo</th><th>Dosificado / agua</th></tr>`
+      +filasAcum(a).map(r=>`<tr><td>${r.n}</td><td class="n">${r.veces}</td><td class="n">${durTxt(r.seg)}</td><td class="n">${desde&&dias>0?(r.seg/(dias*864)).toFixed(1)+' %':'—'}</td><td>${r.extra}</td></tr>`).join('')+`</table></div>
+      <div class="row"><button class="sec" onclick="verDesdeInicio('${i}')">Ver el detalle desde el inicio</button>${rol==='admin'?`<button class="sec" onclick="marcarInicio('${i}')">Marcar nuevo inicio de operación</button>`:''}</div>`}).join('')
+    :'<p class="mut">Selecciona una estación o un lote arriba.</p>'}
+setInterval(()=>{if(tabAct==='historial')pintarAcum()},30000);
 function pintarEventos(){
   const multi=new Set(evDatos.map(x=>x.est)).size>1, nomE=x=>(multi?nombreEst(x.est)+' · ':'')+nomEq(x.eq);
   const res=resumenEventos(evDatos);
@@ -1059,6 +1086,9 @@ async function descargarExcel(){
     const wb=XLSX.utils.book_new(), add=(rows,n,v)=>{const ws=hoja(rows,v);anchos(ws,rows);XLSX.utils.book_append_sheet(wb,ws,n)};
     add(datos,'Lecturas','Sin lecturas');add(resumen,'Resumen sensores','Sin lecturas');
     add(bombas,'Bombas y valvula','Sin registros de bombas');add(resBombas,'Resumen bombas','Sin registros de bombas');
+    const totales=[];[...ids].forEach(id=>{const a=ests[id]?.estado?.acumulado;if(!a)return;
+      filasAcum(a).forEach(r=>totales.push({'Estación':nombreEst(id),'Desde':a.inicio?fh(a.inicio*1000):'','Equipo':r.n,'Encendidos':r.veces,'Tiempo encendido (h)':+(r.seg/3600).toFixed(2),'Dosificado / agua':r.extra}))});
+    add(totales,'Totales desde inicio','La estación aún no informa totales');
     XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(filtros),'Filtros');
     XLSX.writeFile(wb,`historico_${fh(Date.now()).slice(0,10)}.xlsx`);
     msg.textContent=`Listo: ${datos.length} lecturas y ${bombas.length} registros de bombas.`;
