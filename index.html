@@ -137,9 +137,26 @@ pre{white-space:pre-wrap;word-break:break-all;background:var(--tint);border:1px 
   </div><div class="pane" data-p="calibracion"><h2>Calibración</h2>
   <div class="card"><label>Estación<select id="csel" onchange="pintarCal()"></select></label></div>
   <div class="grid" style="margin-top:16px">
+    <div class="card" id="presCard" style="grid-column:1/-1"><h3>📏 Sensor de nivel (presión, tubo de aire)</h3>
+      <p class="mut">El sensor solo entrega un número; esta calibración le dice cuántos centímetros de agua son. Hazla <b>con la misma manguera</b> que vas a usar en el tanque (el aire que se comprime dentro de la manguera también cuenta). El cero es la presión del aire de tu lugar (en Quito ~72 kPa): no hace falta saberla, se mide con la manguera al aire.</p>
+      <div id="prEstado" style="margin:6px 0 10px"></div>
+      <div class="grid">
+        <div><h4 class="sub" style="margin-top:0">1. Cero (al aire)</h4>
+          <p class="mut">Saca la punta de la manguera del agua y déjala colgando al aire, sin gotas dentro. Mide (3 s).</p>
+          <button class="sec" onclick="presCero()">1. Medir cero</button></div>
+        <div><h4 class="sub" style="margin-top:0">2. Profundidades</h4>
+          <p class="mut">En tu recipiente de 20 cm: punta de la manguera <b>tocando el fondo</b>, vertical y sin que se mueva. Echa agua hasta 5 cm (medidos desde el fondo), escribe 5 y mide; luego 10, 15 y 20 cm. No saques la manguera entre puntos.</p>
+          <label>Profundidad del agua (cm)<input id="pr_cm" type="number" step="0.1" placeholder="5, 10, 15, 20"></label>
+          <button class="sec" onclick="presPunto()">2. Medir este punto</button></div>
+        <div><h4 class="sub" style="margin-top:0">3. Guardar</h4>
+          <p class="mut">Con el cero y al menos 2 profundidades (mejor 4) calcula la recta y la guarda en la ESP32.</p>
+          <div class="row"><button onclick="presGuardar()">3. Guardar calibración</button><button class="sec" onclick="presBorrar()">Borrar puntos</button></div>
+          <p class="mut" style="margin-top:8px">Mantenimiento: si con la manguera al aire la lectura no da 0 cm, mide el cero y toca <a href="#" onclick="presSoloCero();return false">actualizar solo el cero</a>.</p></div>
+      </div>
+      <div id="prPuntos" class="tbw" style="margin-top:8px"></div></div>
     <div class="card"><h3>💧 Agua del tanque</h3>
-      <p class="mut">Abre la electroválvula y mide la entrada con el sensor 1 hasta los litros indicados. Luego la cierra, espera 3 minutos y guarda la altura del agua. <b>Vacía el tanque antes</b>: se asume 0 L al iniciar.</p>
-      <label>Litros a ingresar (volumen de trabajo del tanque)<input id="cal_l" type="number" value="35" min="5"></label>
+      <p class="mut">Primero calibra el sensor de nivel (arriba) y pon la manguera en el tanque, con la punta a 1–2 cm del fondo. Esta calibración abre la electroválvula, cuenta los litros con el caudalímetro 1 y a la par registra la altura que mide el sensor; al llegar cierra, espera 3 minutos y guarda la relación litros ↔ altura. <b>Vacía el tanque antes</b>: se asume 0 L al iniciar.</p>
+      <label>Litros a ingresar (volumen de trabajo del tanque)<input id="cal_l" type="number" value="25" min="5"></label>
       <div class="row"><button onclick="calAgua('iniciar')">Iniciar</button><button class="red" onclick="calAgua('cancelar')">Cancelar</button></div>
       <div id="calAguaEst" style="margin-top:10px"></div></div>
     <div class="card" style="grid-column:1/-1"><h3>🧪 Bombas peristálticas (A, B, C y pH)</h3>
@@ -341,7 +358,7 @@ function cardEst(i,adm){
     <span class="tag ${enLinea(e)?'ok':'warn'}">${enLinea(e)?'En línea':'Sin conexión'}</span> <span class="tag">${c.activa?'Con cultivo':'Libre'}</span>
     ${adm?`<p class="mut">${ls.length} lote(s) ocupados · ${pl} de ${hab[i]?.capacidad||'—'} plantas</p>`:''}
     <div class="vals"><span>pH<br><b>${f(s.pH,2)}</b></span><span>TDS ppm<br><b>${f(s.TDS,0)}</b></span><span>Solución °C<br><b>${f(s.Temperatura1,1)}</b></span>
-    <span>Ambiente °C<br><b>${f(s.Temperatura2,1)}</b></span><span>Nivel cm<br><b>${f(s.Nivel,1)}</b></span><span>Volumen L<br><b>${f(s.Litros,0)}</b></span><span>Conduct. µS/cm<br><b>${f(s.Conductividad,0)}</b></span><span>Salida bomba L/min<br><b>${f(s.Flujo,2)}</b></span><span>Entrada tanque L/min<br><b>${f(s.Flujo2,2)}</b></span></div>
+    <span>Ambiente °C<br><b>${f(s.Temperatura2,1)}</b></span><span>Agua cm<br><b>${f(s.Altura,1)}</b></span><span>Volumen L<br><b>${f(s.Litros,0)}</b></span><span>Conduct. µS/cm<br><b>${f(s.Conductividad,0)}</b></span><span>Salida bomba L/min<br><b>${f(s.Flujo,2)}</b></span><span>Entrada tanque L/min<br><b>${f(s.Flujo2,2)}</b></span></div>
     <p class="mut">Cultivo: ${c.cultivo||'—'} · ${c.modo==='manual'?'Manual':'Automático'}<br>Última acción: ${e.estado?.ultimaAccion||'—'}</p>
     <div style="display:flex;gap:4px;flex-wrap:wrap">${P.map(([k,n])=>`<span class="tag ${eb[k]?'ok':''}">${n} ${eb[k]?'ON':'OFF'}</span>`).join('')}</div>
     ${adm?`<div class="row"><button class="${c.modo==='manual'?'sec':''}" onclick="setModo('${i}','auto')">Auto</button><button class="${c.modo==='manual'?'':'sec'}" onclick="setModo('${i}','manual')">Manual</button></div>
@@ -445,7 +462,10 @@ function checklistAuto(i){
     items.push([b.purg?'ok':'falta',`${NB[b.k]}: purgada para operar`,b.purg?'manguera llena hasta el tanque':'falta purgar con la manguera en el tanque',
       b.purg||!okCal?'':`<button class="sec" style="padding:6px 12px" onclick="irCalibrarBomba('${i}',${b.k},true)">Purgar</button>`]);
   });
-  items.push([ca.ok?'ok':'falta','Nivel del tanque calibrado',ca.ok?`${f(ca.lRef,0)} L · lleno ${f(ca.nivelLleno,1)} cm · llenar desde ${f(ca.nivelBajo,1)} cm · vacío ${f(ca.nivelVacio,1)} cm`:'sin esto la estación no sabe cuándo llenar ni cuándo proteger la bomba',
+  const cpr=e.estado?.calibPres||{};
+  items.push([cpr.ok&&cpr.responde?'ok':'falta','Sensor de nivel (presión) calibrado y respondiendo',cpr.ok?(cpr.responde?`${f(cpr.cm,1)} cm de agua · error máx. ${f(cpr.errMax,2)} cm`:'calibrado, pero no responde: revisar cables'):'sin calibrar: no sabe cuántos cm son',
+    cpr.ok&&cpr.responde?'':`<button class="sec" style="padding:6px 12px" onclick="irCalibrarSeccion('${i}','presCard')">Calibrar</button>`]);
+  items.push([ca.ok?'ok':'falta','Nivel del tanque calibrado',ca.ok?`${f(ca.lRef,0)} L · lleno ${f(ca.nivelLleno,1)} cm de agua · llenar desde ${f(ca.nivelBajo,1)} cm · vacío ${f(ca.nivelVacio,1)} cm`:'sin esto la estación no sabe cuándo llenar ni cuándo proteger la bomba',
     ca.ok?'':`<button class="sec" style="padding:6px 12px" onclick="irCalibrarSeccion('${i}','calAguaEst')">Calibrar</button>`]);
   items.push([cp.ok?'ok':'aviso','Sensor de pH calibrado (recomendado)',cp.ok?`pH ${f(cp.p1,2)} = ${f(cp.v1,3)} V · pH ${f(cp.p2,2)} = ${f(cp.v2,3)} V`:'usa los valores de fábrica del código',
     cp.ok?'':`<button class="sec" style="padding:6px 12px" onclick="irCalibrarSeccion('${i}','phCard')">Calibrar</button>`]);
@@ -599,7 +619,7 @@ const PROG=[
  ['Nutrientes A, B y C (dosis de la etiqueta por litro)',[['mlA','A (mL por litro)',2],['mlB','B (mL por litro)',1],['mlC','C (mL por litro)',1],['iniPct','Preparación inicial (% de la etiqueta; 100 = receta completa)',100],['prepRondas','Rondas de la preparación',2],['prepPausaMin','Pausa entre rondas (min)',300],['cortaPct','Dosis corta máx. (% de la etiqueta)',10],['mezclaSeg','Espera entre cada nutriente (s)',60]]],
  ['pH (regulador: frasco de 60 cc en 300 mL de agua)',[['phDosisMl','Dosis corta de regulador diluido (mL para 200 L)',2],['esperaMin','Espera antes de volver a medir (min)',10]]],
  ['Bomba del tanque (de noche descansa más: las plantas transpiran menos)',[['cicloOnMin','Día: encendida (min)',15],['cicloOffMin','Día: apagada (min)',15],['cicloNocheOnMin','Noche: encendida (min)',15],['cicloNocheOffMin','Noche: apagada (min)',45],['nocheIni','Noche desde (hora 0–23)',19],['nocheFin','Noche hasta (hora 0–23)',6]]],
- ['Tanque y agua',[['litrosTanque','Volumen del tanque (L) · lo pone la calibración del agua',35],['nivelVacioCm','Tanque vacío (cm)',30],['nivelBajoCm','Llenar desde (cm)',22],['nivelLlenoCm','Tanque lleno (cm)',8],['dilucionSeg','Dilución por TDS alto (s)',20]]]];
+ ['Tanque y agua (alturas de agua; las pone la calibración del agua)',[['litrosTanque','Volumen del tanque (L)',25],['nivelVacioCm','Tanque vacío: menos de (cm de agua)',6],['nivelBajoCm','Llenar desde: menos de (cm de agua)',17],['nivelLlenoCm','Tanque lleno: desde (cm de agua)',20],['dilucionSeg','Dilución por TDS alto (s)',20]]]];
 const PROG_CAMPOS=PROG.flatMap(([,c])=>c);
 function armarProg(){$('progForm').innerHTML=
   `<label style="margin-top:8px">Rangos de operación<select id="pg_rangoModo" onchange="aplicarRango()">${Object.entries(RANGOS).map(([k,r])=>`<option value="${k}">${r.nom}</option>`).join('')}<option value="manual">Personalizado (escribirlos a mano)</option></select></label>
@@ -629,7 +649,7 @@ function guardarProg(){
   const o={ver:Date.now(),rangoModo:$('pg_rangoModo').value,tdsModo:$('pg_tdsModo').value};
   const pAnt=ests[i]?.programa||{};if(pAnt.calAguaVer)o.calAguaVer=pAnt.calAguaVer;
   for(const [k] of PROG_CAMPOS){const v=parseFloat($('pg_'+k).value);if(isNaN(v)){alert('Revisa el campo: '+k);return}o[k]=v}
-  if(o.phMin>=o.phMax||o.tdsMin>=o.tdsMax||o.tempMin>=o.tempMax||!(o.nivelLlenoCm<o.nivelBajoCm&&o.nivelBajoCm<o.nivelVacioCm)){alert('Revisa los rangos: mínimo < máximo, y niveles lleno < llenar desde < vacío.');return}
+  if(o.phMin>=o.phMax||o.tdsMin>=o.tdsMax||o.tempMin>=o.tempMax||!(o.nivelVacioCm<o.nivelBajoCm&&o.nivelBajoCm<o.nivelLlenoCm)){alert('Revisa los rangos: mínimo < máximo, y alturas vacío < llenar desde < lleno.');return}
   if(o.mlA+o.mlB+o.mlC<=0){alert('Escribe la dosis de la etiqueta (mL por litro).');return}
   db.ref('/estaciones/'+i+'/programa').set(o).then(()=>log('Programación guardada para '+nombreEst(i),'estacion',i))}
 let sigProg='';
@@ -647,8 +667,8 @@ function pintarCal(){
   if(sig!==sigCal){sigCal=sig;const cur=sel.value;sel.innerHTML=aut.map(i=>`<option value="${i}">${esc(nombreEst(i))}</option>`).join('')||'<option value="">Sin estaciones autorizadas</option>';if(aut.includes(cur))sel.value=cur}
   const e=ests[sel.value]||{}, c=e.estado?.calibAgua||{}, f=(v,d)=>v!==undefined?Number(v).toFixed(d):'--';
   $('calAguaEst').innerHTML=(c.fase==='llenando'||c.fase==='esperando')
-    ?`<span class="tag wait">${c.fase==='llenando'?'Llenando':'Esperando 3 min'}</span><div class="bar"><i style="width:${Math.min(100,(c.litros||0)/(c.objetivo||35)*100)}%"></i></div><p class="mut">${f(c.litros,1)} de ${f(c.objetivo,0)} L</p>`
-    :`<p class="mut">${c.ok?`Última calibración: ${f(c.lRef,0)} L = <b>${f(c.dRef,1)} cm</b> de distancia del sensor al agua (${f(c.cmPorLitro,3)} cm por litro; tanque vacío a ${f(c.d0,1)} cm).`:'Aún sin calibrar.'}${c.msg?`<br>Resultado: ${esc(c.msg)}`:''}</p>${c.ok&&c.nivelLleno!==undefined?`<p class="mut"><span class="tag ok">Aplicado</span> Tanque de <b>${f(c.lRef,0)} L</b>: lleno a ${f(c.nivelLleno,1)} cm · llenar desde ${f(c.nivelBajo,1)} cm (85 %) · vacío ${f(c.nivelVacio,1)} cm (30 %). Las dosis se calculan para ${f(c.lRef,0)} L.</p>`:''}`;
+    ?`<span class="tag wait">${c.fase==='llenando'?'Llenando':'Esperando 3 min'}</span><div class="bar"><i style="width:${Math.min(100,(c.litros||0)/(c.objetivo||25)*100)}%"></i></div><p class="mut">${f(c.litros,1)} de ${f(c.objetivo,0)} L</p>`
+    :`<p class="mut">${c.ok?`Última calibración: ${f(c.lRef,0)} L = <b>${f(c.hRef,1)} cm de agua</b> (${f(c.cmPorLitro,3)} cm por litro). Ahora: ${f(c.altura,1)} cm.`:'Aún sin calibrar.'}${c.msg?`<br>Resultado: ${esc(c.msg)}`:''}</p>${c.ok&&c.nivelLleno!==undefined?`<p class="mut"><span class="tag ok">Aplicado</span> Tanque de <b>${f(c.lRef,0)} L</b>: lleno a ${f(c.nivelLleno,1)} cm de agua · llenar desde ${f(c.nivelBajo,1)} cm (85 %) · vacío ${f(c.nivelVacio,1)} cm (30 %). Las dosis se calculan para ${f(c.lRef,0)} L.</p>`:''}`;
   sincronizarNivelesCal(sel.value,c);
   pintarCalB();
 }
@@ -665,7 +685,7 @@ function sincronizarNivelesCal(i,c){
     .then(()=>{log(`Programación: tanque de ${(+c.lRef).toFixed(0)} L y niveles tomados de la calibración del agua`,'estacion',i);if($('psel').value===i)cargarProg()})}
 function calAgua(o){const i=$('csel').value;if(!i)return;
   if(o==='iniciar'&&!confirm('Se abrirá la electroválvula y se llenará el tanque. Se asume que el tanque está VACÍO. ¿Continuar?'))return;
-  db.ref('/estaciones/'+i+'/calibracion/agua').set({ver:Date.now(),orden:o,litros:parseFloat($('cal_l').value)||35});
+  db.ref('/estaciones/'+i+'/calibracion/agua').set({ver:Date.now(),orden:o,litros:parseFloat($('cal_l').value)||25});
   log('Calibración de agua: '+(o==='iniciar'?'iniciada':'cancelada'),'estacion',i)}
 // ---- Bombas peristálticas: 1) purga  2) confirmación  3) medición cronometrada  4) mL recolectados ----
 const NB=['Nutriente A','Nutriente B','Nutriente C','Bomba de pH'];
@@ -703,6 +723,7 @@ function pintarCalB(){
   pintarPrep();
   pintarCalPh();
   pintarCalFlujo();
+  pintarCalPres();
   // Tabla de bombas: promedio de las últimas 3 mediciones y repetibilidad
   const nu=e.calibracion?.nutri||{};
   $('cnTabla').innerHTML=`<table class="tb"><tr><th>Bomba</th><th class="n">mL/s</th><th class="n">mL/min</th><th class="n">Mediciones</th><th class="n">Variación</th><th>Líquido</th></tr>`+NB.map((n,k)=>{const x=nu['Bomba'+(k+1)];
@@ -738,7 +759,7 @@ function confirmarPurgaOp(k){const i=$('csel').value;if(!i)return;db.ref('/estac
 function valoresPrep(e){const p=e.programa||{}, sL=e.sensores?.Litros;
   return {mlL:[p.mlA??2,p.mlB??1,p.mlC??1],mezcla:p.mezclaSeg??60,espera:p.esperaMin??10,corta:p.cortaPct??10,ini:p.iniPct??100,
     rondas:Math.max(1,Math.round(p.prepRondas??2)),pausa:p.prepPausaMin??300,ref:p.tdsModo!=='rango',
-    litros:sL>5?Math.round(sL):(e.estado?.calibAgua?.ok&&e.estado.calibAgua.lRef?Math.round(e.estado.calibAgua.lRef):(p.litrosTanque??35)),tmin:p.tdsMin??750,tmax:p.tdsMax??1500,phMin:p.phMin??5.5,phMax:p.phMax??6.5,phMl:p.phDosisMl??2}}
+    litros:sL>5?Math.round(sL):(e.estado?.calibAgua?.ok&&e.estado.calibAgua.lRef?Math.round(e.estado.calibAgua.lRef):(p.litrosTanque??25)),tmin:p.tdsMin??750,tmax:p.tdsMax??1500,phMin:p.phMin??5.5,phMax:p.phMax??6.5,phMl:p.phDosisMl??2}}
 function pintarPrep(){
   const i=$('csel').value, e=ests[i]||{}, B=estadoBombas(e), v=valoresPrep(e), d=e.estado?.dosif;
   const todasCal=B.every(b=>b.cal), abcOk=B.slice(0,3).every(b=>b.cal&&b.purg);
@@ -855,6 +876,26 @@ function pintarCalFlujo(){
   $('flCalc').textContent=(cf.sensor===s&&cf.fase==='detenido'&&L>0)?`= ${(cf.pulsos/L).toFixed(1)} pulsos por litro${ppl?` (actual ${(+ppl).toFixed(1)}; diferencia ${(((cf.pulsos/L)/ppl-1)*100).toFixed(1)} %)`:''}`:'';
 }
 $('fl_m').innerHTML=Object.entries(MODELOS_FLUJO).map(([k,v])=>`<option value="${k}">${k} · ${v[0]} pulsos/L</option>`).join('');
+// ---- Sensor de nivel por presión (MPS20N0040D + HX710B, método del tubo de aire) ----
+function ordenPres(o){const i=$('csel').value;if(!i)return null;o.ver=Date.now();db.ref('/estaciones/'+i+'/calibracion/presion').set(o);return i}
+function presCero(){ordenPres({orden:'cero'})}
+function presPunto(){const cm=parseFloat($('pr_cm').value);if(!(cm>0&&cm<=100)){alert('Escribe la profundidad en cm (por ejemplo 5, 10, 15 o 20).');return}ordenPres({orden:'punto',cm})}
+function presGuardar(){const i=ordenPres({orden:'guardar'});if(i)log('Calibración del sensor de nivel enviada','estacion',i)}
+function presBorrar(){if(confirm('¿Borrar el cero y los puntos medidos (no la calibración guardada)?'))ordenPres({orden:'borrar'})}
+function presSoloCero(){if(confirm('Con la punta de la manguera AL AIRE (fuera del agua): ¿actualizar solo el cero? Primero toca "1. Medir cero" y espera a que termine.'))ordenPres({orden:'soloCero'})}
+function pintarCalPres(){
+  const i=$('csel').value, c=ests[i]?.estado?.calibPres||{}, f=(v,d)=>v===undefined||v===null||isNaN(v)?'--':Number(v).toFixed(d);
+  $('prEstado').innerHTML=c.responde===undefined?'<span class="mut">La estación aún no informa el sensor de presión (llega con el firmware nuevo).</span>'
+    :`${c.responde?'<span class="tag ok">Responde</span>':'<span class="tag warn">No responde: revisar cables (VCC 3,3 V, OUT, SCK, GND)</span>'}
+      ${c.ok?`<span class="tag ok">Calibrado</span> <b>${f(c.cm,1)} cm de agua</b> sobre la punta`:'<span class="tag wait">Sin calibrar</span>'}
+      <span class="mut"> · lectura cruda ${f(c.raw,0)}${c.ok?` · ${f(Math.abs(c.k),0)} cuentas por cm · error máx. ${f(c.errMax,2)} cm`:''}</span>`;
+  const pts=(c.ptCm||[]).map((cm,k)=>({cm,raw:(c.ptRaw||[])[k]}));
+  $('prPuntos').innerHTML=`<table class="tb"><tr><th>Punto</th><th class="n">Profundidad</th><th class="n">Lectura promedio</th></tr>
+    <tr><td>Cero (al aire)</td><td class="n">0 cm</td><td class="n">${c.ceroHay?f(c.ceroMed,0):'<span class="mut">sin medir</span>'}</td></tr>`
+    +pts.map((p,k)=>`<tr><td>${k+1}</td><td class="n">${f(p.cm,1)} cm</td><td class="n">${f(p.raw,0)}</td></tr>`).join('')+'</table>'
+    +(c.midiendo?`<span class="tag wait">Midiendo… ${c.n||0}/30</span><div class="bar"><i style="width:${(c.n||0)/30*100}%"></i></div>`:'')
+    +(c.msg?`<p class="mut" style="margin:6px 0">Estación: ${esc(c.msg)}</p>`:'');
+}
 function borrarMedidas(){const i=$('csel').value, b=+$('cn_b').value;
   if(confirm(`¿Borrar la calibración de ${NB[b]}?`)){db.ref('/estaciones/'+i+'/calibracion/nutri/Bomba'+(b+1)).remove();log(`Calibración de ${NB[b]} borrada`,'estacion',i)}}
 setInterval(()=>{if(rol==='admin'&&tabAct==='calibracion')pintarCalB()},1000);
@@ -865,10 +906,10 @@ function usarNivelLleno(v){$('psel').value=$('csel').value;
 // [clave en Firebase, nombre, decimales, unidad]
 const VARS=[['pH','pH',2,''],['TDS','TDS',0,'ppm'],['Conductividad','Conductividad',0,'µS/cm'],
   ['Temperatura1','Temperatura de la solución',1,'°C'],['Temperatura2','Temperatura ambiente',1,'°C'],
-  ['Litros','Volumen del tanque',0,'L'],['Nivel','Nivel: distancia sensor → agua (menos cm = más agua)',1,'cm'],
+  ['Litros','Volumen del tanque',0,'L'],['Altura','Altura del agua (sensor de presión)',1,'cm'],
   ['Flujo2','Caudal de entrada al tanque (sensor 1) · cada 10 s mientras llena',2,'L/min'],['Flujo','Caudal de la bomba (sensor 2) · promedio cada 15 min',2,'L/min']];
 // Rango físico posible de cada variable: lo de afuera es ruido (p. ej. picos de caudal viejos) y no se grafica
-const RANGO_OK={pH:[0,14],TDS:[0,5000],Conductividad:[0,10000],Temperatura1:[-20,60],Temperatura2:[-20,60],Litros:[0,5000],Nivel:[1,400],Flujo2:[0,35],Flujo:[0,35]};
+const RANGO_OK={pH:[0,14],TDS:[0,5000],Conductividad:[0,10000],Temperatura1:[-20,60],Temperatura2:[-20,60],Litros:[0,5000],Nivel:[1,400],Altura:[-2,400],Flujo2:[0,35],Flujo:[0,35]};
 const valido=(k,v)=>{v=+v;const r=RANGO_OK[k];return v!==null&&!isNaN(v)&&(!r||(v>=r[0]&&v<=r[1]))&&!((k==='Temperatura1'||k==='Temperatura2')&&v===85)};
 $('hvar').innerHTML='<option value="todas">Todas (una gráfica por variable)</option>'+VARS.map(v=>`<option value="${v[0]}">${v[1].split(':')[0]}</option>`).join('');
 // Equipos (relés) en el orden del firmware
@@ -953,7 +994,7 @@ function resumenEventos(lista){
     if(x.on){r.n++;r.abierto=x;if(x.apagado!==undefined){r.offT+=+x.apagado;r.offN++}return}
     r.abierto=null;r.on+=+x.dur||0;r.max=Math.max(r.max,+x.dur||0);
     if(x.litros!==undefined){r.l+=+x.litros;r.hayL=true}
-    if(x.nivelIni!==undefined&&x.nivelFin!==undefined){r.dCm+=x.nivelIni-x.nivelFin;r.hayCm=true}   // + = subió el agua
+    if(x.nivelIni!==undefined&&x.nivelFin!==undefined){r.dCm+=subeCm(x);r.hayCm=true}   // + = subió el agua
     if(x.lTanqIni!==undefined&&x.lTanqFin!==undefined){r.dL+=x.lTanqFin-x.lTanqIni;r.hayDL=true}
   });
   // si quedó encendido al final del periodo, cuenta hasta ahora (o hasta el fin del periodo)
@@ -961,6 +1002,8 @@ function resumenEventos(lista){
   return Object.values(g).sort((p,q)=>p.est.localeCompare(q.est)||EQ.findIndex(e=>e[0]===p.eq)-EQ.findIndex(e=>e[0]===q.eq));
 }
 const aguaTxt=(eq,l)=>eq==='Electrovalvula'?`entraron ${nf(l,1)} L`:eq==='BombaPrincipal'?`circularon ${nf(l,0)} L`:nf(l,1)+' L';
+// cuánto subió el agua en un evento: con el sensor de presión (nh=1) son alturas; antes, distancias
+const subeCm=x=>x.nh?x.nivelFin-x.nivelIni:x.nivelIni-x.nivelFin;
 const nivelTxt=(cm,l,hayL)=>`${cm>0?'subió':cm<0?'bajó':'sin cambio'} ${nf(Math.abs(cm),1)} cm${hayL?` (${sg(l,0)} L)`:''}`;
 
 // ---- Totales desde el inicio de operación (los cuenta la ESP32 y los guarda en su memoria) ----
@@ -1011,7 +1054,7 @@ function pintarEventos(){
   // Detalle (lo más reciente primero)
   const f=$('evF').value, L=evDatos.filter(x=>!f||x.eq===f).slice().reverse().slice(0,500);
   $('evTabla').innerHTML=L.length?`<table class="tb"><tr><th>Fecha y hora</th><th>Equipo</th><th>Acción</th><th class="n">Duración</th><th>Modo</th><th>Agua</th><th>Nivel (inicio → fin)</th></tr>`
-    +L.map(x=>{const cm=x.nivelIni!==undefined&&x.nivelFin!==undefined?x.nivelIni-x.nivelFin:null, dl=x.lTanqIni!==undefined&&x.lTanqFin!==undefined?x.lTanqFin-x.lTanqIni:null;
+    +L.map(x=>{const cm=x.nivelIni!==undefined&&x.nivelFin!==undefined?subeCm(x):null, dl=x.lTanqIni!==undefined&&x.lTanqFin!==undefined?x.lTanqFin-x.lTanqIni:null;
       return `<tr class="${x.on?'on':'off'}"><td>${fFecha(x.t*1000)}</td><td>${esc(nomE(x))}</td><td>${x.on?'Encendió':'Apagó'}</td>
       <td class="n">${x.on?(x.apagado!==undefined?'estuvo apagado '+durTxt(x.apagado):'—'):'estuvo encendido '+durTxt(x.dur)}</td><td>${MODO[x.modo]||x.modo||'—'}</td>
       <td>${x.litros!==undefined?aguaTxt(x.eq,x.litros):'—'}</td>
@@ -1065,7 +1108,7 @@ async function descargarExcel(){
     const loteTxt=act=>act.map(([,l])=>l.nombre).join(', ')||'—';
     const cliTxt=(act,ms)=>[...new Set(act.flatMap(([k])=>en(k,ms).map(v=>v.email)))].join(', ')||'—';
     const COLS=[['pH','pH',2],['TDS','TDS (ppm)',0],['Conductividad','Conductividad (µS/cm)',0],['Temperatura1','Temp. solución (°C)',1],['Temperatura2','Temp. ambiente (°C)',1],
-      ['Nivel','Nivel: distancia al agua (cm)',1],['Litros','Volumen tanque (L)',0],['Flujo2','Caudal entrada (L/min)',2],['Flujo','Caudal salida bomba (L/min)',2]];
+      ['Altura','Altura del agua (cm)',1],['Litros','Volumen tanque (L)',0],['Flujo2','Caudal entrada (L/min)',2],['Flujo','Caudal salida bomba (L/min)',2]];
     const datos=filas.map(({ms,id,act,x})=>{const o={'Fecha y hora':fh(ms),'Estación':nombreEst(id),'ID estación':id,'Lote':loteTxt(act),
       'Plantas':act.reduce((n,[,l])=>n+(+l.plantas||0),0)||'','Cliente':cliTxt(act,ms)};COLS.forEach(([k,n,d])=>o[n]=x[k]!==undefined&&valido(k,x[k])?num(x[k],d):'');return o});
     // Resumen por variable (cada variable y cada temperatura por separado)
@@ -1079,7 +1122,7 @@ async function descargarExcel(){
     const bombas=evs.map(({ms,id,act,x})=>({'Fecha y hora':fh(ms),'Estación':nombreEst(id),'Lote':loteTxt(act),'Equipo':nomEq(x.eq),'Acción':x.on?'Encendió':'Apagó',
       'Tiempo encendido (s)':x.on?'':num(x.dur,1),'Tiempo apagado antes (s)':x.on?num(x.apagado,0):'','Modo':MODO[x.modo]||x.modo||'',
       'Agua entrada (L)':x.eq==='Electrovalvula'?num(x.litros,2):'','Agua circulada (L)':x.eq==='BombaPrincipal'?num(x.litros,1):'',
-      'Nivel inicio (cm)':num(x.nivelIni,1),'Nivel fin (cm)':num(x.nivelFin,1),'Nivel subió (cm)':x.nivelIni!==undefined&&x.nivelFin!==undefined?num(x.nivelIni-x.nivelFin,1):'',
+      'Nivel inicio (cm)':num(x.nivelIni,1),'Nivel fin (cm)':num(x.nivelFin,1),'Nivel subió (cm)':x.nivelIni!==undefined&&x.nivelFin!==undefined?num(subeCm(x),1):'',
       'Volumen inicio (L)':num(x.lTanqIni,0),'Volumen fin (L)':num(x.lTanqFin,0)}));
     const prevRango=evRango;evRango=[a>-Infinity?a:(evs[0]?.ms||Date.now()),Math.min(b,Date.now())];
     const resB=resumenEventos(evs.map(({id,x})=>({...x,est:id})));evRango=prevRango;
@@ -1089,7 +1132,7 @@ async function descargarExcel(){
       'Nivel subió con la válvula (cm)':r.eq==='Electrovalvula'&&r.hayCm?num(r.dCm,1):''}));
     const filtros=[['Periodo desde',$('hd').value||'(sin límite)'],['Periodo hasta',$('hh').value||'(sin límite)'],['Solo desde el inicio de operación',$('h_ini').checked?[...ids].map(id=>`${nombreEst(id)}: ${inicioDe(id)?fh(inicioDe(id)):'sin inicio'}`).join(', '):'no'],
       ['Estaciones',[...selE].map(nombreEst).join(', ')||'—'],['Lotes',[...selL].map(k=>lotes[k]?.nombre).filter(Boolean).join(', ')||'—'],['Generado',fh(Date.now())],
-      ['Nota','Nivel = distancia del sensor al agua: si baja la distancia, sube el agua. Volumen según la calibración del agua del tanque.']];
+      ['Nota','Altura = cm de agua que mide el sensor de presión. En registros viejos del ultrasonido el nivel era distancia al agua. Volumen según la calibración del agua del tanque.']];
     const hoja=(rows,vacio)=>XLSX.utils.json_to_sheet(rows.length?rows:[{'':vacio}]);
     const anchos=(ws,rows)=>{if(rows.length)ws['!cols']=Object.keys(rows[0]).map(k=>({wch:Math.max(10,Math.min(32,k.length+2))}))};
     const wb=XLSX.utils.book_new(), add=(rows,n,v)=>{const ws=hoja(rows,v);anchos(ws,rows);XLSX.utils.book_append_sheet(wb,ws,n)};
