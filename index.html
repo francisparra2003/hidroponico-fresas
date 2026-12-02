@@ -139,7 +139,7 @@ pre{white-space:pre-wrap;word-break:break-all;background:var(--tint);border:1px 
   <div class="grid" style="margin-top:16px">
     <div class="card"><h3>💧 Agua del tanque</h3>
       <p class="mut">Abre la electroválvula y mide la entrada con el sensor 1 hasta los litros indicados. Luego la cierra, espera 3 minutos y guarda la altura del agua. <b>Vacía el tanque antes</b>: se asume 0 L al iniciar.</p>
-      <label>Litros a ingresar<input id="cal_l" type="number" value="200" min="10"></label>
+      <label>Litros a ingresar (volumen de trabajo del tanque)<input id="cal_l" type="number" value="35" min="5"></label>
       <div class="row"><button onclick="calAgua('iniciar')">Iniciar</button><button class="red" onclick="calAgua('cancelar')">Cancelar</button></div>
       <div id="calAguaEst" style="margin-top:10px"></div></div>
     <div class="card" style="grid-column:1/-1"><h3>🧪 Bombas peristálticas (A, B, C y pH)</h3>
@@ -183,8 +183,27 @@ pre{white-space:pre-wrap;word-break:break-all;background:var(--tint);border:1px 
           <div id="phRes"></div></div>
       </div>
       <div class="row" style="margin-top:10px"><button id="ph_fin" onclick="phTerminar()">5. Terminar (sonda de vuelta en el tanque)</button><button class="sec" onclick="phDefecto()">Valores de fábrica</button></div></div>
+    <div class="card" id="flujoCard" style="grid-column:1/-1"><h3>🌊 Caudalímetros <span class="mut" style="font:400 14px 'Bricolage Grotesque'">(opcional)</span></h3>
+      <p class="mut">Sensor 1 = entrada al tanque (electroválvula) · Sensor 2 = salida de la bomba del tanque. Si cambias un sensor, carga el valor nominal de su modelo y, mejor aún, calíbralo con un balde: cuantos más litros, más preciso (5–10 L recomendado). Mientras cuenta, el control automático se pausa.</p>
+      <div class="row"><label>Sensor<select id="fl_s" onchange="pintarCalFlujo()"><option value="0">1 · Entrada al tanque</option><option value="1">2 · Salida de la bomba</option></select></label></div>
+      <div id="flEstado" style="margin:6px 0 10px"></div>
+      <div class="grid">
+        <div><h4 class="sub" style="margin-top:0">A. Calibrar con un balde</h4>
+          <label>Qué enciende la estación<select id="fl_r"><option value="ninguno">Nada (paso el agua a mano por el sensor)</option><option value="valvula">Electroválvula (sensor 1)</option><option value="bomba">Bomba del tanque (sensor 2)</option></select></label>
+          <p class="mut">Pon la salida en un balde con marca de litros. Inicia, deja pasar el agua y toca Detener al llegar a la marca.</p>
+          <div class="row"><button onclick="flujoIniciar()">Iniciar conteo</button><button class="red" onclick="flujoDetener()">Detener</button></div>
+          <div id="flVivo" style="margin-top:8px"></div>
+          <label>Litros reales que pasaron<input id="fl_l" type="number" step="any" oninput="pintarCalFlujo()"></label>
+          <p id="flCalc" class="mut" style="margin:4px 0"></p>
+          <button onclick="flujoGuardarMedido()">Guardar calibración</button></div>
+        <div><h4 class="sub" style="margin-top:0">B. Sensor nuevo: valor nominal</h4>
+          <label>Modelo<select id="fl_m"></select></label>
+          <label>Caudal máximo del sensor (L/min)<input id="fl_q" type="number" step="1" min="1"></label>
+          <p class="mut">Lo que pase de este caudal se toma como ruido eléctrico y se descarta. Es aproximado: luego calibra con el balde.</p>
+          <div class="row"><button class="sec" onclick="flujoNominal()">Usar valor nominal</button><button class="sec" onclick="flujoDefecto()">Volver a mi calibración original</button></div></div>
+      </div></div>
     <div class="card" id="prepCard" style="grid-column:1/-1"><h3>🌱 Preparación de la solución</h3>
-      <p class="mut">Con las bombas calibradas y purgadas, la estación prepara el tanque con un tercio de la dosis de la etiqueta (etiqueta: 2 mL de A, 1 de B y 1 de C por litro), repartido en 2 rondas iguales: un nutriente a la vez con 60 s de mezcla, y 5 h de pausa entre rondas. Todo se cambia en Programación.</p>
+      <p class="mut">Con las bombas calibradas y purgadas, la estación prepara el tanque con la receta completa de la etiqueta (2 mL de A, 1 de B y 1 de C por litro), repartida en 2 rondas de la mitad: un nutriente a la vez con 60 s de mezcla, y 5 h de pausa entre rondas. Después toma el TDS que quedó como referencia (dentro de los rangos de la etiqueta) y regula desde ahí. Todo se cambia en Programación.</p>
       <h4 class="sub">1. Bombas</h4><div id="prBombas" class="row" style="gap:8px"></div>
       <div id="prPurga" style="margin-top:10px"></div>
       <h4 class="sub">2. Preparación inicial</h4>
@@ -404,20 +423,47 @@ function pintarEsts(){
 }
 function bombaManual(i,k,n,v){db.ref('/estaciones/'+i+'/bombas/'+k).set(v);log(n+(v?' encendida':' apagada')+' (manual)','estacion',i)}
 function setModo(i,m){
-  if(m==='auto'){const falta=estadoBombas(ests[i]||{}).filter(b=>!b.cal||!b.sol||!b.purg);if(falta.length){checklistAuto(i);return}}
+  if(m==='auto'){checklistAuto(i);return}          // siempre se muestra el checklist antes de Auto
   db.ref('/estaciones/'+i).update({'config/modo':m,bombas:null});log(`Modo ${m}`,'estacion',i)}
-// Antes de Auto: A, B, C y pH deben estar calibradas CON LA SOLUCIÓN y purgadas para operar
+function confirmarAuto(i){cerrarModal();db.ref('/estaciones/'+i).update({'config/modo':'auto',bombas:null});log('Modo auto (checklist completo)','estacion',i)}
+// Checklist antes de Auto. "Obligatorio" bloquea el paso; "Recomendado" solo avisa.
 function checklistAuto(i){
-  const B=estadoBombas(ests[i]||{}), ok=b=>b.cal&&b.sol&&b.purg;
-  const fila=b=>`<tr><td><b>${NB[b.k]}</b></td><td>${b.cal&&b.sol?'<span class="tag ok">con solución</span>':b.cal?'<span class="tag warn">solo con agua</span>':'<span class="tag warn">sin calibrar</span>'}</td>
-    <td>${b.purg?'<span class="tag ok">purgada</span>':'<span class="tag warn">falta purgar</span>'}</td>
-    <td>${ok(b)?'✓':`<button class="sec" style="padding:6px 12px" onclick="irCalibrarBomba('${i}',${b.k},${b.cal&&b.sol?'true':'false'})">${b.cal&&b.sol?'Purgar ahora':'Calibrar ahora'}</button>`}</td></tr>`;
-  $('modalCuerpo').innerHTML=`<h3>Antes de pasar a automático</h3>
-    <p class="mut">La estación va a dosificar sola, así que cada bomba debe estar calibrada con la <b>solución real</b> (la calibración con agua no sirve: la solución es más espesa) y purgada con su manguera en el tanque. Falta:</p>
-    <div class="tbw"><table class="tb"><tr><th>Bomba</th><th>Calibración</th><th>Purga</th><th></th></tr>${B.map(fila).join('')}</table></div>
-    <p class="mut">Toca "Calibrar ahora" o "Purgar ahora": te llevo a la pestaña Calibración con esa bomba elegida. Cuando estén todas listas, vuelve a tocar <b>Auto</b>.</p>
-    <div class="row"><button class="sec" onclick="cerrarModal()">Cerrar</button></div>`;
+  const e=ests[i]||{}, B=estadoBombas(e), ca=e.estado?.calibAgua||{}, cp=e.estado?.calibPh||{}, cf=e.estado?.calibFlujo||{}, d=e.estado?.dosif||{}, p=e.programa||{};
+  const v=valoresPrep(e), f=(x,n)=>x===undefined||x===null||isNaN(x)?'--':Number(x).toFixed(n);
+  const enLinea=e.estado?.ultimaVez&&Date.now()/1000-e.estado.ultimaVez<90;
+  const items=[];   // [estado 'ok'|'falta'|'aviso', texto, detalle, acción html]
+  B.forEach(b=>{
+    const okCal=b.cal&&b.sol;
+    items.push([okCal?'ok':'falta',`${NB[b.k]}: calibrada con la solución`,okCal?`${b.mlps.toFixed(2)} mL/s`:(b.cal?'solo con agua: la solución es más espesa':'sin calibrar'),
+      okCal?'':`<button class="sec" style="padding:6px 12px" onclick="irCalibrarBomba('${i}',${b.k},false)">Calibrar</button>`]);
+    items.push([b.purg?'ok':'falta',`${NB[b.k]}: purgada para operar`,b.purg?'manguera llena hasta el tanque':'falta purgar con la manguera en el tanque',
+      b.purg||!okCal?'':`<button class="sec" style="padding:6px 12px" onclick="irCalibrarBomba('${i}',${b.k},true)">Purgar</button>`]);
+  });
+  items.push([ca.ok?'ok':'falta','Nivel del tanque calibrado',ca.ok?`${f(ca.lRef,0)} L · lleno ${f(ca.nivelLleno,1)} cm · llenar desde ${f(ca.nivelBajo,1)} cm · vacío ${f(ca.nivelVacio,1)} cm`:'sin esto la estación no sabe cuándo llenar ni cuándo proteger la bomba',
+    ca.ok?'':`<button class="sec" style="padding:6px 12px" onclick="irCalibrarSeccion('${i}','calAguaEst')">Calibrar</button>`]);
+  items.push([cp.ok?'ok':'aviso','Sensor de pH calibrado (recomendado)',cp.ok?`pH ${f(cp.p1,2)} = ${f(cp.v1,3)} V · pH ${f(cp.p2,2)} = ${f(cp.v2,3)} V`:'usa los valores de fábrica del código',
+    cp.ok?'':`<button class="sec" style="padding:6px 12px" onclick="irCalibrarSeccion('${i}','phCard')">Calibrar</button>`]);
+  items.push(['ok','Caudalímetros (opcional)',cf.ppl1?`sensor 1: ${f(cf.ppl1,1)} pulsos/L · sensor 2: ${f(cf.ppl2,1)} pulsos/L`:'calibración original (480,5 / 460,5 pulsos/L)','']);
+  items.push([e.config?.activa?'ok':'aviso','Lote activo',e.config?.activa?'la estación trabaja':'sin lote activo, en automático la estación deja todo apagado','']);
+  items.push([p.ver&&e.estado?.programaVer===p.ver?'ok':'aviso','Programación aplicada en la ESP32',p.ver?(e.estado?.programaVer===p.ver?`pH ${p.phMin}–${p.phMax} · TDS ${p.tdsMin}–${p.tdsMax} ppm · preparación ${p.iniPct} %`:'guardada pero la ESP32 aún no la confirma'):'nunca se guardó: usa los valores por defecto (etiqueta, receta completa)','']);
+  items.push([enLinea?'ok':'aviso','Estación en línea',enLinea?'conectada':'sin conexión ahora: aplicará el modo cuando vuelva','']);
+  const bloquea=items.some(x=>x[0]==='falta');
+  const ic={ok:'<span class="tag ok">✓</span>',falta:'<span class="tag warn">Falta</span>',aviso:'<span class="tag wait">Revisar</span>'};
+  // Qué va a hacer al entrar en automático
+  const tds=+e.sensores?.TDS, obj=d.tdsObj?+d.tdsObj:(v.tmin+v.tmax)/2, L=v.litros, R=v.rondas;
+  const ml=v.mlL.map(x=>x*L*v.ini/100);
+  let plan;
+  if(d.prepEstado==='pausa'||d.prepEstado==='ronda')plan=`Sigue la preparación en curso (ronda ${d.ronda}/${d.rondas}).`;
+  else if(d.tdsRef>0)plan=`Mantiene el TDS de referencia (${f(d.tdsRef,0)} ppm, objetivo ${f(obj,0)} ppm) con dosis cortas A→B→C y corrige el pH a ${((v.phMin+v.phMax)/2).toFixed(2)}.`;
+  else if(!isNaN(tds)&&tds<0.5*obj)plan=`El agua no tiene nutrientes (TDS ${f(tds,0)} ppm): hace la <b>preparación</b> con el ${v.ini} % de la etiqueta para ${L} L — en ${R} rondas de A ${(ml[0]/R).toFixed(1)} · B ${(ml[1]/R).toFixed(1)} · C ${(ml[2]/R).toFixed(1)} mL, con ${v.mezcla} s entre nutrientes y ${(v.pausa/60).toFixed(1)} h entre rondas. Después mide el TDS, lo toma como referencia y regula.`;
+  else plan=`El tanque ya tiene nutrientes (TDS ${f(tds,0)} ppm): toma ese valor como referencia (dentro de ${v.tmin}–${v.tmax} ppm) y regula desde ahí.`;
+  $('modalCuerpo').innerHTML=`<h3>Checklist antes de pasar a automático</h3>
+    <div class="tbw"><table class="tb">${items.map(([st,t,det,acc])=>`<tr><td style="width:70px">${ic[st]}</td><td><b>${t}</b><br><span class="mut" style="font-size:12.5px">${det}</span></td><td style="text-align:right">${acc}</td></tr>`).join('')}</table></div>
+    <h4 class="sub">Qué hará al entrar en automático</h4><p class="mut">${plan}</p>
+    ${bloquea?'<p class="mut"><b>Faltan puntos obligatorios.</b> Toca Calibrar o Purgar: te llevo a la pestaña Calibración con eso elegido. Luego vuelve a tocar Auto.</p>':''}
+    <div class="row"><button ${bloquea?'disabled style="opacity:.45"':''} onclick="confirmarAuto('${i}')">Pasar a automático</button><button class="sec" onclick="cerrarModal()">Cerrar</button></div>`;
   $('modal').classList.remove('hide')}
+function irCalibrarSeccion(i,id){cerrarModal();irTab('calibracion');$('csel').value=i;pintarCal();setTimeout(()=>$(id).scrollIntoView({behavior:'smooth',block:'center'}),200)}
 function cerrarModal(){$('modal').classList.add('hide')}
 function irCalibrarBomba(i,k,soloPurga){
   cerrarModal();irTab('calibracion');pintarCal();$('csel').value=i;pintarCal();$('cn_b').value=k;$('cn_liq').value='solucion';pintarCalB();
@@ -539,19 +585,19 @@ function pintarLog(){
 // ================= PROGRAMACIÓN =================
 // Rangos de operación: se cargan solos según la opción elegida
 const RANGOS={
-  frutilla:{nom:'Automático: Frutilla (óptimo dentro de la etiqueta)',phMin:5.5,phMax:6.2,tdsMin:750,tdsMax:900,tempMin:15,tempMax:25},
-  etiqueta:{nom:'Etiqueta Hidroponía Ecuador (rango general)',phMin:5.5,phMax:6.5,tdsMin:750,tdsMax:1500,tempMin:15,tempMax:25}};
+  etiqueta:{nom:'Automático: rangos óptimos de la etiqueta Hidroponía Ecuador',phMin:5.5,phMax:6.5,tdsMin:750,tdsMax:1500,tempMin:15,tempMax:25},
+  frutilla:{nom:'Frutilla estricto (parte baja de la etiqueta)',phMin:5.5,phMax:6.2,tdsMin:750,tdsMax:900,tempMin:15,tempMax:25}};
 const CAMPOS_RANGO=['phMin','phMax','tdsMin','tdsMax','tempMin','tempMax'];
 const PROG=[
- ['Rangos de operación',[['phMin','pH mínimo',5.5],['phMax','pH máximo',6.2],['tdsMin','TDS mínimo (ppm)',750],['tdsMax','TDS máximo (ppm)',900],['tempMin','Temp. mínima (°C)',15],['tempMax','Temp. máxima (°C)',25]]],
- ['Nutrientes A, B y C (dosis de la etiqueta por litro)',[['mlA','A (mL por litro)',2],['mlB','B (mL por litro)',1],['mlC','C (mL por litro)',1],['iniPct','Preparación inicial (% de la etiqueta; 33.33 = un tercio)',33.33],['prepRondas','Rondas de la preparación',2],['prepPausaMin','Pausa entre rondas (min)',300],['cortaPct','Dosis corta máx. (% de la etiqueta)',10],['mezclaSeg','Espera entre cada nutriente (s)',60]]],
+ ['Rangos de operación',[['phMin','pH mínimo',5.5],['phMax','pH máximo',6.5],['tdsMin','TDS mínimo (ppm)',750],['tdsMax','TDS máximo (ppm)',1500],['tempMin','Temp. mínima (°C)',15],['tempMax','Temp. máxima (°C)',25]]],
+ ['Nutrientes A, B y C (dosis de la etiqueta por litro)',[['mlA','A (mL por litro)',2],['mlB','B (mL por litro)',1],['mlC','C (mL por litro)',1],['iniPct','Preparación inicial (% de la etiqueta; 100 = receta completa)',100],['prepRondas','Rondas de la preparación',2],['prepPausaMin','Pausa entre rondas (min)',300],['cortaPct','Dosis corta máx. (% de la etiqueta)',10],['mezclaSeg','Espera entre cada nutriente (s)',60]]],
  ['pH (regulador: frasco de 60 cc en 300 mL de agua)',[['phDosisMl','Dosis corta de regulador diluido (mL para 200 L)',2],['esperaMin','Espera antes de volver a medir (min)',10]]],
  ['Bomba del tanque (de noche descansa más: las plantas transpiran menos)',[['cicloOnMin','Día: encendida (min)',15],['cicloOffMin','Día: apagada (min)',15],['cicloNocheOnMin','Noche: encendida (min)',15],['cicloNocheOffMin','Noche: apagada (min)',45],['nocheIni','Noche desde (hora 0–23)',19],['nocheFin','Noche hasta (hora 0–23)',6]]],
- ['Tanque y agua',[['litrosTanque','Volumen del tanque (L)',200],['nivelVacioCm','Tanque vacío (cm)',30],['nivelBajoCm','Llenar desde (cm)',22],['nivelLlenoCm','Tanque lleno (cm)',8],['dilucionSeg','Dilución por TDS alto (s)',20]]]];
+ ['Tanque y agua',[['litrosTanque','Volumen del tanque (L) · lo pone la calibración del agua',35],['nivelVacioCm','Tanque vacío (cm)',30],['nivelBajoCm','Llenar desde (cm)',22],['nivelLlenoCm','Tanque lleno (cm)',8],['dilucionSeg','Dilución por TDS alto (s)',20]]]];
 const PROG_CAMPOS=PROG.flatMap(([,c])=>c);
 function armarProg(){$('progForm').innerHTML=
   `<label style="margin-top:8px">Rangos de operación<select id="pg_rangoModo" onchange="aplicarRango()">${Object.entries(RANGOS).map(([k,r])=>`<option value="${k}">${r.nom}</option>`).join('')}<option value="manual">Personalizado (escribirlos a mano)</option></select></label>
-   <label style="margin-top:8px">Después de la preparación, el TDS<select id="pg_tdsModo" onchange="resumenProg()"><option value="prep">Se mantiene en el valor que dejó la preparación (dosis reducida)</option><option value="rango">Se completa hasta el rango de operación</option></select></label>
+   <label style="margin-top:8px">Después de la preparación, el TDS<select id="pg_tdsModo" onchange="resumenProg()"><option value="prep">Se mantiene en el valor que dejó la preparación (dentro del rango)</option><option value="rango">Se completa hasta el rango de operación</option></select></label>
    <p class="mut" style="margin:6px 0 0">El sistema solo actúa sobre el <b>TDS</b> (bombas A, B y C; dilución con la válvula), el <b>pH</b> (bomba del regulador) y el <b>nivel</b> (electroválvula). La temperatura solo genera avisos. Etiqueta: pH 5,5–6,5 · CE 1,5–3 mS/cm · TDS 750–1500 ppm · 15–25 °C. Frutilla: pH 5,5–6,2 · CE 1,5–1,8 mS/cm.</p>`
   +PROG.map(([t,c])=>`<h4 class="sub">${t}</h4><div class="row">${c.map(([k,n,d])=>`<label>${n}<input id="pg_${k}" type="number" step="any" value="${d}" oninput="resumenProg()"></label>`).join('')}</div>`).join('')
   +'<p id="progRes" class="mut" style="margin-top:8px"></p>';aplicarRango()}
@@ -563,17 +609,19 @@ function resumenProg(){const g=k=>parseFloat($('pg_'+k)?.value)||0, L=g('litrosT
   el.innerHTML=`CE del rango <b>${(g('tdsMin')/500).toFixed(2)}–${(g('tdsMax')/500).toFixed(2)} mS/cm</b> (TDS ${g('tdsMin')}–${g('tdsMax')} ppm${ref?'':`; corrige hasta ${((g('tdsMin')+g('tdsMax'))/2).toFixed(0)} ppm`}) · pH objetivo ${((g('phMin')+g('phMax'))/2).toFixed(2)}.<br>`
     +`Dosis completa de la etiqueta para ${L} L: A ${(g('mlA')*L).toFixed(0)} · B ${(g('mlB')*L).toFixed(0)} · C ${(g('mlC')*L).toFixed(0)} mL.<br>`
     +`<b>Preparación inicial (${g('iniPct')} %): A ${(g('mlA')*L*pi).toFixed(1)} · B ${(g('mlB')*L*pi).toFixed(1)} · C ${(g('mlC')*L*pi).toFixed(1)} mL</b>, en ${R} ronda(s) de A ${(g('mlA')*L*pi/R).toFixed(1)} · B ${(g('mlB')*L*pi/R).toFixed(1)} · C ${(g('mlC')*L*pi/R).toFixed(1)} mL, con ${g('mezclaSeg')} s entre cada nutriente${R>1?` y ${(g('prepPausaMin')/60).toFixed(1)} h de pausa entre rondas (desde el último nutriente)`:''}.<br>`
-    +(ref?`Después mantiene el TDS que dejó la preparación: si baja más de 10 %, dosis corta A→B→C (máx. ${(mlL*L*g('cortaPct')/100).toFixed(0)} mL en total). El rango de arriba se usa para la dilución (TDS máximo) y como referencia.`
-         :`Después completa hasta el rango con dosis cortas A→B→C (máx. ${(mlL*L*g('cortaPct')/100).toFixed(0)} mL en total por vez).`)}
+    +(ref?`Después mantiene el TDS que dejó la preparación: si baja más de 10 %, dosis corta A→B→C (máx. ${(mlL*L*g('cortaPct')/100).toFixed(0)} mL en total). Si la preparación dejara el TDS fuera del rango, el objetivo se ajusta al rango (mínimo + 5 % o máximo − 5 %); sobre el TDS máximo la válvula diluye.`
+         :`Después completa hasta el rango con dosis cortas A→B→C (máx. ${(mlL*L*g('cortaPct')/100).toFixed(0)} mL en total por vez).`)
+    +`<br>Regulador de pH: dosis base de <b>${(g('phDosisMl')*L/200).toFixed(2)} mL</b> para ${L} L; con la respuesta aprendida la estación calcula cada dosis para cubrir el 60 % de lo que falta (entre ${(g('phDosisMl')*L/800).toFixed(2)} y ${(g('phDosisMl')*L/20).toFixed(1)} mL).`}
 armarProg();
 function cargarProg(cb){const i=$('psel').value;if(!i)return;
   db.ref('/estaciones/'+i+'/programa').once('value',sn=>{const p=sn.val()||{};
     PROG_CAMPOS.forEach(([k,,d])=>{$('pg_'+k).value=p[k]!==undefined?p[k]:d});
     $('pg_tdsModo').value=p.tdsModo==='rango'?'rango':'prep';
-    $('pg_rangoModo').value=p.rangoModo&&(RANGOS[p.rangoModo]||p.rangoModo==='manual')?p.rangoModo:'frutilla';aplicarRango();if(typeof cb==='function')cb()})}
+    $('pg_rangoModo').value=p.rangoModo&&(RANGOS[p.rangoModo]||p.rangoModo==='manual')?p.rangoModo:'etiqueta';aplicarRango();if(typeof cb==='function')cb()})}
 function guardarProg(){
   const i=$('psel').value;if(!i)return;
   const o={ver:Date.now(),rangoModo:$('pg_rangoModo').value,tdsModo:$('pg_tdsModo').value};
+  const pAnt=ests[i]?.programa||{};if(pAnt.calAguaVer)o.calAguaVer=pAnt.calAguaVer;
   for(const [k] of PROG_CAMPOS){const v=parseFloat($('pg_'+k).value);if(isNaN(v)){alert('Revisa el campo: '+k);return}o[k]=v}
   if(o.phMin>=o.phMax||o.tdsMin>=o.tdsMax||o.tempMin>=o.tempMax||!(o.nivelLlenoCm<o.nivelBajoCm&&o.nivelBajoCm<o.nivelVacioCm)){alert('Revisa los rangos: mínimo < máximo, y niveles lleno < llenar desde < vacío.');return}
   if(o.mlA+o.mlB+o.mlC<=0){alert('Escribe la dosis de la etiqueta (mL por litro).');return}
@@ -583,7 +631,7 @@ function pintarProg(){
   const aut=Object.keys(ests).filter(i=>hab[i]), sig=JSON.stringify(aut.map(i=>[i,nombreEst(i)])), sel=$('psel');
   if(sig!==sigProg){sigProg=sig;const cur=sel.value;sel.innerHTML=aut.map(i=>`<option value="${i}">${esc(nombreEst(i))}</option>`).join('')||'<option value="">Sin estaciones autorizadas</option>';if(aut.includes(cur))sel.value=cur;cargarProg()}
   const e=ests[sel.value]||{},g=e.programa?.ver,a=e.estado?.programaVer;
-  $('progEst').textContent=!g?'Aún sin programar: la ESP32 usa sus valores por defecto (Frutilla con la etiqueta Hidroponía Ecuador).':(a===g?'✓ Aplicada y guardada en la ESP32':'⏳ Guardada; esperando que la ESP32 la aplique (puede tardar unos segundos)');
+  $('progEst').textContent=!g?'Aún sin programar: la ESP32 usa sus valores por defecto (rangos de la etiqueta y receta completa en 2 rondas).':(a===g?'✓ Aplicada y guardada en la ESP32':'⏳ Guardada; esperando que la ESP32 la aplique (puede tardar unos segundos)');
 }
 
 // ================= CALIBRACIÓN =================
@@ -593,13 +641,25 @@ function pintarCal(){
   if(sig!==sigCal){sigCal=sig;const cur=sel.value;sel.innerHTML=aut.map(i=>`<option value="${i}">${esc(nombreEst(i))}</option>`).join('')||'<option value="">Sin estaciones autorizadas</option>';if(aut.includes(cur))sel.value=cur}
   const e=ests[sel.value]||{}, c=e.estado?.calibAgua||{}, f=(v,d)=>v!==undefined?Number(v).toFixed(d):'--';
   $('calAguaEst').innerHTML=(c.fase==='llenando'||c.fase==='esperando')
-    ?`<span class="tag wait">${c.fase==='llenando'?'Llenando':'Esperando 3 min'}</span><div class="bar"><i style="width:${Math.min(100,(c.litros||0)/(c.objetivo||200)*100)}%"></i></div><p class="mut">${f(c.litros,1)} de ${f(c.objetivo,0)} L</p>`
-    :`<p class="mut">${c.ok?`Última calibración: ${f(c.lRef,0)} L = <b>${f(c.dRef,1)} cm</b> de distancia del sensor al agua (${f(c.cmPorLitro,3)} cm por litro; tanque vacío a ${f(c.d0,1)} cm).`:'Aún sin calibrar.'}${c.msg?`<br>Resultado: ${esc(c.msg)}`:''}</p>${c.ok?`<button class="sec" onclick="usarNivelLleno(${c.dRef})">Usar ${f(c.dRef,1)} cm como "Tanque lleno"</button>`:''}`;
+    ?`<span class="tag wait">${c.fase==='llenando'?'Llenando':'Esperando 3 min'}</span><div class="bar"><i style="width:${Math.min(100,(c.litros||0)/(c.objetivo||35)*100)}%"></i></div><p class="mut">${f(c.litros,1)} de ${f(c.objetivo,0)} L</p>`
+    :`<p class="mut">${c.ok?`Última calibración: ${f(c.lRef,0)} L = <b>${f(c.dRef,1)} cm</b> de distancia del sensor al agua (${f(c.cmPorLitro,3)} cm por litro; tanque vacío a ${f(c.d0,1)} cm).`:'Aún sin calibrar.'}${c.msg?`<br>Resultado: ${esc(c.msg)}`:''}</p>${c.ok&&c.nivelLleno!==undefined?`<p class="mut"><span class="tag ok">Aplicado</span> Tanque de <b>${f(c.lRef,0)} L</b>: lleno a ${f(c.nivelLleno,1)} cm · llenar desde ${f(c.nivelBajo,1)} cm (85 %) · vacío ${f(c.nivelVacio,1)} cm (30 %). Las dosis se calculan para ${f(c.lRef,0)} L.</p>`:''}`;
+  sincronizarNivelesCal(sel.value,c);
   pintarCalB();
 }
+// La ESP32 ya aplicó el volumen y los niveles de la calibración del agua; la web los copia a la
+// Programación para que el formulario muestre lo mismo (y nadie los pise al guardar)
+const sincronizados=new Set();
+function sincronizarNivelesCal(i,c){
+  if(!i||!c.ok||!c.aplicadoVer||c.nivelLleno===undefined)return;
+  const p=ests[i]?.programa||{}, k=i+'|'+c.aplicadoVer;
+  if(p.calAguaVer===c.aplicadoVer||sincronizados.has(k))return;
+  sincronizados.add(k);
+  db.ref('/estaciones/'+i+'/programa').update({ver:Date.now(),calAguaVer:c.aplicadoVer,litrosTanque:+(+c.lRef).toFixed(1),
+    nivelLlenoCm:+(+c.nivelLleno).toFixed(1),nivelBajoCm:+(+c.nivelBajo).toFixed(1),nivelVacioCm:+(+c.nivelVacio).toFixed(1)})
+    .then(()=>{log(`Programación: tanque de ${(+c.lRef).toFixed(0)} L y niveles tomados de la calibración del agua`,'estacion',i);if($('psel').value===i)cargarProg()})}
 function calAgua(o){const i=$('csel').value;if(!i)return;
   if(o==='iniciar'&&!confirm('Se abrirá la electroválvula y se llenará el tanque. Se asume que el tanque está VACÍO. ¿Continuar?'))return;
-  db.ref('/estaciones/'+i+'/calibracion/agua').set({ver:Date.now(),orden:o,litros:parseFloat($('cal_l').value)||200});
+  db.ref('/estaciones/'+i+'/calibracion/agua').set({ver:Date.now(),orden:o,litros:parseFloat($('cal_l').value)||35});
   log('Calibración de agua: '+(o==='iniciar'?'iniciada':'cancelada'),'estacion',i)}
 // ---- Bombas peristálticas: 1) purga  2) confirmación  3) medición cronometrada  4) mL recolectados ----
 const NB=['Nutriente A','Nutriente B','Nutriente C','Bomba de pH'];
@@ -636,6 +696,7 @@ function pintarCalB(){
   $('cnEst').innerHTML=h;
   pintarPrep();
   pintarCalPh();
+  pintarCalFlujo();
   // Tabla de bombas: promedio de las últimas 3 mediciones y repetibilidad
   const nu=e.calibracion?.nutri||{};
   $('cnTabla').innerHTML=`<table class="tb"><tr><th>Bomba</th><th class="n">mL/s</th><th class="n">mL/min</th><th class="n">Mediciones</th><th class="n">Variación</th><th>Líquido</th></tr>`+NB.map((n,k)=>{const x=nu['Bomba'+(k+1)];
@@ -669,9 +730,9 @@ function estadoBombas(e){const nu=e.calibracion?.nutri||{}, po=e.calibracion?.pu
 function purgarOp(k){$('cn_b').value=k;const i=ordenPrueba({tipo:'purga',bomba:k,seg:30});if(i)log(`Purga para operar: ${NB[k]}`,'estacion',i)}
 function confirmarPurgaOp(k){const i=$('csel').value;if(!i)return;db.ref('/estaciones/'+i+'/calibracion/purgasOp/Bomba'+(k+1)).set(Date.now());log(`${NB[k]} purgada para operar`,'estacion',i)}
 function valoresPrep(e){const p=e.programa||{}, sL=e.sensores?.Litros;
-  return {mlL:[p.mlA??2,p.mlB??1,p.mlC??1],mezcla:p.mezclaSeg??60,espera:p.esperaMin??10,corta:p.cortaPct??10,ini:p.iniPct??33.33,
+  return {mlL:[p.mlA??2,p.mlB??1,p.mlC??1],mezcla:p.mezclaSeg??60,espera:p.esperaMin??10,corta:p.cortaPct??10,ini:p.iniPct??100,
     rondas:Math.max(1,Math.round(p.prepRondas??2)),pausa:p.prepPausaMin??300,ref:p.tdsModo!=='rango',
-    litros:sL>5?Math.round(sL):(p.litrosTanque??200),tmin:p.tdsMin??750,tmax:p.tdsMax??900,phMin:p.phMin??5.5,phMax:p.phMax??6.2,phMl:p.phDosisMl??2}}
+    litros:sL>5?Math.round(sL):(e.estado?.calibAgua?.ok&&e.estado.calibAgua.lRef?Math.round(e.estado.calibAgua.lRef):(p.litrosTanque??35)),tmin:p.tdsMin??750,tmax:p.tdsMax??1500,phMin:p.phMin??5.5,phMax:p.phMax??6.5,phMl:p.phDosisMl??2}}
 function pintarPrep(){
   const i=$('csel').value, e=ests[i]||{}, B=estadoBombas(e), v=valoresPrep(e), d=e.estado?.dosif;
   const todasCal=B.every(b=>b.cal), abcOk=B.slice(0,3).every(b=>b.cal&&b.purg);
@@ -711,7 +772,7 @@ function pintarPrep(){
   $('prAuto').innerHTML=(v.ref
      ?`Después de la preparación, en automático mantiene el TDS que ella dejó${ref?` (<b>${ref.toFixed(0)} ppm</b> = CE ${(ref/500).toFixed(2)} mS/cm)`:' (se mide al terminar)'}: si baja más de 10 % echa una dosis corta A→B→C de hasta <b>${(sum*L*v.corta/100).toFixed(0)} mL</b> en total, con ${v.mezcla} s entre cada una.`
      :`Después de la preparación, en automático: si el TDS baja de <b>${v.tmin} ppm</b> (CE ${(v.tmin/500).toFixed(2)} mS/cm) echa una dosis corta A→B→C de hasta <b>${(sum*L*v.corta/100).toFixed(0)} mL</b> en total, con ${v.mezcla} s entre cada una, hasta llegar a ${((v.tmin+v.tmax)/2).toFixed(0)} ppm.`)
-    +` Si el tanque se renueva (TDS menor a la mitad del objetivo) repite la preparación por rondas sola.`+` Si el pH pasa de <b>${v.phMax}</b> echa ${v.phMl} mL de regulador diluido (para 200 L, ajustado al volumen) hasta llegar a ${((v.phMin+v.phMax)/2).toFixed(2)}. Entre cada corrección espera ${v.espera} min para medir con el agua mezclada.`
+    +` Si el tanque se renueva (TDS menor a la mitad del objetivo) repite la preparación por rondas sola.`+` Si el pH pasa de <b>${v.phMax}</b> echa regulador diluido (base ${(v.phMl*L/200).toFixed(2)} mL para ${L} L; luego lo que la estación aprende que hace falta) hasta llegar a ${((v.phMin+v.phMax)/2).toFixed(2)}. Entre cada corrección espera ${v.espera} min para medir con el agua mezclada.`
     +(k?`<br>Respuesta del TDS: <b>${(+k).toFixed(0)} ppm por cada mL/L</b> de mezcla ${d.kAprendido?'(aprendido por la estación)':'(estimado; se aprende con la primera dosis)'} · factor de pH ×${(+d.phFactor||1).toFixed(2)}.`:'');
 }
 function iniciarPrep(){const i=$('csel').value;if(!i)return;
@@ -757,6 +818,37 @@ function pintarCalPh(){
       ${Math.abs(c.p1.v-2.5)>0.35&&Math.abs(c.p1.ph-7)<0.3?' El buffer neutro está lejos de 2,5 V: si tu módulo tiene potenciómetro de offset, puedes ajustarlo con la sonda en pH 7 y volver a medir.':''}</p>`}
   $('phRes').innerHTML=r+(cp.msg?`<p class="mut" style="margin:4px 0">Estación: ${esc(cp.msg)}</p>`:'');
 }
+// ---- Caudalímetros (opcional): por volumen conocido o valor nominal del modelo ----
+// Valores nominales aproximados (hoja de datos: F = k·Q) → pulsos por litro = 60·k
+const MODELOS_FLUJO={'YF-S201 (1/2")':[450,30],'YF-B1 / YF-B2 (1/2")':[660,25],'FS300A (3/4")':[330,60],'YF-S401 (1/4", caudal bajo)':[5880,6]};
+function ordenFlujo(o){const i=$('csel').value;if(!i)return null;o.ver=Date.now();o.sensor=+$('fl_s').value;db.ref('/estaciones/'+i+'/calibracion/flujo').set(o);return i}
+function flujoIniciar(){const r=$('fl_r').value;
+  if(r!=='ninguno'&&!confirm(r==='valvula'?'Se abrirá la electroválvula: el agua debe salir a un balde con marca (no al tanque). ¿Seguir?':'Se encenderá la bomba del tanque: su salida debe ir a un balde con marca. ¿Seguir?'))return;
+  const i=ordenFlujo({orden:'iniciar',rele:r});if(i)log(`Calibración del caudalímetro ${+$('fl_s').value+1}: contando`,'estacion',i)}
+function flujoDetener(){ordenFlujo({orden:'detener'})}
+function flujoGuardarMedido(){const i=$('csel').value, cf=ests[i]?.estado?.calibFlujo, L=parseFloat($('fl_l').value), s=+$('fl_s').value;
+  if(!cf||cf.fase!=='detenido'||cf.sensor!==s||!(cf.pulsos>0)){alert('Primero cuenta los pulsos de este sensor y detén el conteo.');return}
+  if(!(L>0)){alert('Escribe los litros reales que pasaron.');return}
+  const p=cf.pulsos/L;if(!confirm(`${cf.pulsos} pulsos / ${L} L = ${p.toFixed(1)} pulsos por litro. ¿Guardar para el sensor ${s+1}?`))return;
+  ordenFlujo({orden:'guardar',ppl:+p.toFixed(2),qmax:+$('fl_q').value||35});log(`Caudalímetro ${s+1}: ${p.toFixed(1)} pulsos/L (${cf.pulsos} pulsos en ${L} L)`,'estacion',i);$('fl_l').value=''}
+function flujoNominal(){const m=MODELOS_FLUJO[$('fl_m').value], s=+$('fl_s').value;if(!m)return;
+  if(!confirm(`Usar el valor nominal ${m[0]} pulsos/L (máx. ${m[1]} L/min) para el sensor ${s+1}? Es aproximado: luego conviene calibrar con un balde.`))return;
+  $('fl_q').value=Math.round(m[1]*1.15);const i=ordenFlujo({orden:'guardar',ppl:m[0],qmax:Math.round(m[1]*1.15)});if(i)log(`Caudalímetro ${s+1}: valor nominal ${$('fl_m').value}`,'estacion',i)}
+function flujoDefecto(){const s=+$('fl_s').value, p=s?460.5:480.5;if(!confirm(`¿Volver a ${p} pulsos/L (tu calibración original) para el sensor ${s+1}?`))return;ordenFlujo({orden:'guardar',ppl:p,qmax:35})}
+function pintarCalFlujo(){
+  const i=$('csel').value, e=ests[i]||{}, cf=e.estado?.calibFlujo||{}, s=+$('fl_s').value, ppl=s?cf.ppl2:cf.ppl1, qm=s?cf.qmax2:cf.qmax1;
+  $('fl_r').querySelector('[value=valvula]').disabled=s!==0;$('fl_r').querySelector('[value=bomba]').disabled=s!==1;
+  if((s===0&&$('fl_r').value==='bomba')||(s===1&&$('fl_r').value==='valvula'))$('fl_r').value='ninguno';
+  $('flEstado').innerHTML=ppl?`<span class="tag ok">Sensor ${s+1}: ${(+ppl).toFixed(1)} pulsos/L · máx. ${(+qm).toFixed(0)} L/min</span>`:'<span class="mut">La estación aún no informó sus caudalímetros (llega con el firmware nuevo).</span>';
+  if(document.activeElement!==$('fl_q')&&qm)$('fl_q').value=Math.round(qm);
+  let h='';
+  if(cf.sensor===s&&cf.fase==='contando')h=`<span class="tag wait">Contando…</span> <b>${cf.pulsos} pulsos</b> en ${cf.seg} s${ppl?` (≈ ${(cf.pulsos/ppl).toFixed(2)} L con el factor actual)`:''}. Toca Detener cuando el balde llegue a la marca.`;
+  else if(cf.sensor===s&&cf.fase==='detenido')h=`<span class="tag ok">Detenido</span> <b>${cf.pulsos} pulsos</b> en ${cf.seg} s. Escribe los litros reales y guarda.`;
+  $('flVivo').innerHTML=h+(cf.msg?`<p class="mut" style="margin:4px 0">Estación: ${esc(cf.msg)}</p>`:'');
+  const L=parseFloat($('fl_l').value);
+  $('flCalc').textContent=(cf.sensor===s&&cf.fase==='detenido'&&L>0)?`= ${(cf.pulsos/L).toFixed(1)} pulsos por litro${ppl?` (actual ${(+ppl).toFixed(1)}; diferencia ${(((cf.pulsos/L)/ppl-1)*100).toFixed(1)} %)`:''}`:'';
+}
+$('fl_m').innerHTML=Object.entries(MODELOS_FLUJO).map(([k,v])=>`<option value="${k}">${k} · ${v[0]} pulsos/L</option>`).join('');
 function borrarMedidas(){const i=$('csel').value, b=+$('cn_b').value;
   if(confirm(`¿Borrar la calibración de ${NB[b]}?`)){db.ref('/estaciones/'+i+'/calibracion/nutri/Bomba'+(b+1)).remove();log(`Calibración de ${NB[b]} borrada`,'estacion',i)}}
 setInterval(()=>{if(rol==='admin'&&tabAct==='calibracion')pintarCalB()},1000);
