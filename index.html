@@ -88,6 +88,8 @@ pre{white-space:pre-wrap;word-break:break-all;background:var(--tint);border:1px 
 .tb th{font-size:11.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--mut);text-align:left;padding:7px 8px;border-bottom:2px solid var(--line);white-space:nowrap}
 .tb td{padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
 .tb td.n,.tb th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.asis{position:fixed;left:12px;right:12px;bottom:12px;z-index:40;background:var(--card,#fff);border:1.5px solid var(--leaf2);border-radius:16px;padding:12px 14px;box-shadow:0 8px 30px rgba(0,0,0,.15);display:flex;gap:12px;align-items:center;justify-content:space-between}
+.asis.hide{display:none}
 .modal{position:fixed;inset:0;background:rgba(20,30,25,.45);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px}
 .modal .card{max-width:640px;width:100%;max-height:90vh;overflow:auto}
 .pill{border:1px solid var(--line);border-radius:12px;padding:8px 12px;font-size:14px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
@@ -445,19 +447,61 @@ function pintarEsts(){
   $('ests').innerHTML=aut.length?aut.map(i=>cardEst(i,true)).join(''):'<p class="mut">Aún no hay estaciones autorizadas.</p>';
 }
 function bombaManual(i,k,n,v){db.ref('/estaciones/'+i+'/bombas/'+k).set(v);log(n+(v?' encendida':' apagada')+' (manual)','estacion',i)}
+// ---- Asistente para pasar a automático ----
+// Al tocar Auto: si todo lo obligatorio ya está hecho (aunque se haya hecho por separado, otro día),
+// pasa directo. Si falta algo, lleva a cada paso pendiente en orden y, apenas la estación confirma
+// que ese paso quedó listo, avanza solo al siguiente; al terminar el último, pasa a automático.
+function pasosAuto(i){
+  const e=ests[i]||{}, B=estadoBombas(e), ca=e.estado?.calibAgua||{}, cpr=e.estado?.calibPres||{};
+  const P=[{id:'pres',t:'Calibrar el sensor de nivel (presión)',ok:!!(cpr.ok&&cpr.responde),ir:()=>irCalibrarSeccion(i,'presCard')},
+           {id:'agua',t:'Calibrar el agua del tanque',ok:!!ca.ok,ir:()=>irCalibrarSeccion(i,'calAguaEst')}];
+  B.forEach(b=>P.push({id:'cal'+b.k,t:`Calibrar ${NB[b.k]}`,ok:b.cal,ir:()=>irCalibrarBomba(i,b.k,false)}));
+  B.forEach(b=>P.push({id:'pur'+b.k,t:`Purgar ${NB[b.k]} con la manguera en el tanque`,ok:b.purg,ir:()=>irCalibrarBomba(i,b.k,true)}));
+  return P}
+let asis=null;                       // {i, total, paso, listo}
 function setModo(i,m){
-  if(m==='auto'){checklistAuto(i);return}          // siempre se muestra el checklist antes de Auto
+  if(m==='auto'){
+    const falta=pasosAuto(i).filter(p=>!p.ok);
+    if(!falta.length){pasarAuto(i);return}
+    asis={i,total:falta.length,paso:null,listo:''};
+    log(`Asistente para pasar a automático: ${falta.length} paso(s) pendiente(s)`,'estacion',i);
+    revisarAsistente();return}
+  if(asis&&asis.i===i)cancelarAsistente(true);
   db.ref('/estaciones/'+i).update({'config/modo':m,bombas:null});log(`Modo ${m}`,'estacion',i)}
-function confirmarAuto(i){cerrarModal();db.ref('/estaciones/'+i).update({'config/modo':'auto',bombas:null});log('Modo auto (checklist completo)','estacion',i)}
+function pasarAuto(i){
+  db.ref('/estaciones/'+i).update({'config/modo':'auto',bombas:null});
+  log('Modo auto: verificación completa','estacion',i);
+  checklistAuto(i,true)}
+function revisarAsistente(){
+  if(!asis)return;
+  const P=pasosAuto(asis.i), falta=P.filter(p=>!p.ok);
+  if(!falta.length){const i=asis.i;asis=null;pintarAsis();pasarAuto(i);return}
+  const sig=falta[0];
+  if(sig.id!==asis.paso){
+    const ant=P.find(p=>p.id===asis.paso);
+    if(ant&&ant.ok)asis.listo=ant.t;   // el paso anterior quedó listo: se avanza solo
+    asis.paso=sig.id;sig.ir()}
+  pintarAsis(falta,sig)}
+function cancelarAsistente(silencio){if(!asis)return;if(!silencio)log('Asistente para automático cancelado','estacion',asis.i);asis=null;pintarAsis()}
+function pintarAsis(falta,sig){
+  const b=$('asisBar');if(!asis){b.classList.add('hide');return}
+  const n=asis.total-falta.length+1;
+  b.innerHTML=`<div><b>Asistente para pasar a automático · ${esc(nombreEst(asis.i))}</b> · paso ${Math.min(n,asis.total)} de ${asis.total}: <b>${sig.t}</b>
+      ${asis.listo?`<br><span class="tag ok">✓ Listo: ${asis.listo}</span>`:''}
+      <br><span class="mut" style="font-size:12.5px">Cuando la estación confirme este paso, te llevo solo al siguiente. Al terminar pasa a automático.${falta.length>1?' Después: '+falta.slice(1).map(p=>p.t).join(' · '):''}</span></div>
+    <div class="row" style="flex-wrap:nowrap"><button class="sec" onclick="pasosAuto(asis.i).find(p=>p.id===asis.paso)?.ir()">Ir a este paso</button><button class="sec" onclick="cancelarAsistente()">Cancelar</button></div>`;
+  b.classList.remove('hide')}
+setInterval(revisarAsistente,1500);
+
 // Checklist antes de Auto. "Obligatorio" bloquea el paso; "Recomendado" solo avisa.
-function checklistAuto(i){
+function checklistAuto(i,yaEnAuto){
   const e=ests[i]||{}, B=estadoBombas(e), ca=e.estado?.calibAgua||{}, cp=e.estado?.calibPh||{}, cf=e.estado?.calibFlujo||{}, d=e.estado?.dosif||{}, p=e.programa||{};
   const v=valoresPrep(e), f=(x,n)=>x===undefined||x===null||isNaN(x)?'--':Number(x).toFixed(n);
   const enLinea=e.estado?.ultimaVez&&Date.now()/1000-e.estado.ultimaVez<90;
   const items=[];   // [estado 'ok'|'falta'|'aviso', texto, detalle, acción html]
   B.forEach(b=>{
-    const okCal=b.cal&&b.sol;
-    items.push([okCal?'ok':'falta',`${NB[b.k]}: calibrada con la solución`,okCal?`${b.mlps.toFixed(2)} mL/s`:(b.cal?'solo con agua: la solución es más espesa':'sin calibrar'),
+    const okCal=b.cal;
+    items.push([okCal?'ok':'falta',`${NB[b.k]}: calibrada`,okCal?`${b.mlps.toFixed(2)} mL/s${b.sol?' (con la solución)':' (con agua: sirve; con la solución es un poco más exacto)'}`:'sin calibrar',
       okCal?'':`<button class="sec" style="padding:6px 12px" onclick="irCalibrarBomba('${i}',${b.k},false)">Calibrar</button>`]);
     items.push([b.purg?'ok':'falta',`${NB[b.k]}: purgada para operar`,b.purg?'manguera llena hasta el tanque':'falta purgar con la manguera en el tanque',
       b.purg||!okCal?'':`<button class="sec" style="padding:6px 12px" onclick="irCalibrarBomba('${i}',${b.k},true)">Purgar</button>`]);
@@ -483,16 +527,15 @@ function checklistAuto(i){
   else if(d.tdsRef>0)plan=`Mantiene el TDS de referencia (${f(d.tdsRef,0)} ppm, objetivo ${f(obj,0)} ppm) con dosis cortas A→B→C y corrige el pH a ${((v.phMin+v.phMax)/2).toFixed(2)}.`;
   else if(!isNaN(tds)&&tds<0.5*obj)plan=`El agua no tiene nutrientes (TDS ${f(tds,0)} ppm): hace la <b>preparación</b> con el ${v.ini} % de la etiqueta para ${L} L — en ${R} rondas de A ${(ml[0]/R).toFixed(1)} · B ${(ml[1]/R).toFixed(1)} · C ${(ml[2]/R).toFixed(1)} mL, con ${v.mezcla} s entre nutrientes y ${(v.pausa/60).toFixed(1)} h entre rondas. Después mide el TDS, lo toma como referencia y regula.`;
   else plan=`El tanque ya tiene nutrientes (TDS ${f(tds,0)} ppm): toma ese valor como referencia (dentro de ${v.tmin}–${v.tmax} ppm) y regula desde ahí.`;
-  $('modalCuerpo').innerHTML=`<h3>Checklist antes de pasar a automático</h3>
+  $('modalCuerpo').innerHTML=`<h3>${yaEnAuto?'✓ Verificado: la estación pasó a automático':'Checklist antes de pasar a automático'}</h3>
     <div class="tbw"><table class="tb">${items.map(([st,t,det,acc])=>`<tr><td style="width:70px">${ic[st]}</td><td><b>${t}</b><br><span class="mut" style="font-size:12.5px">${det}</span></td><td style="text-align:right">${acc}</td></tr>`).join('')}</table></div>
     <h4 class="sub">Qué hará al entrar en automático</h4><p class="mut">${plan}</p>
-    ${bloquea?'<p class="mut"><b>Faltan puntos obligatorios.</b> Toca Calibrar o Purgar: te llevo a la pestaña Calibración con eso elegido. Luego vuelve a tocar Auto.</p>':''}
-    <div class="row"><button ${bloquea?'disabled style="opacity:.45"':''} onclick="confirmarAuto('${i}')">Pasar a automático</button><button class="sec" onclick="cerrarModal()">Cerrar</button></div>`;
+    <div class="row"><button class="sec" onclick="cerrarModal()">Cerrar</button></div>`;
   $('modal').classList.remove('hide')}
 function irCalibrarSeccion(i,id){cerrarModal();irTab('calibracion');$('csel').value=i;pintarCal();setTimeout(()=>$(id).scrollIntoView({behavior:'smooth',block:'center'}),200)}
 function cerrarModal(){$('modal').classList.add('hide')}
 function irCalibrarBomba(i,k,soloPurga){
-  cerrarModal();irTab('calibracion');pintarCal();$('csel').value=i;pintarCal();$('cn_b').value=k;$('cn_liq').value='solucion';pintarCalB();
+  cerrarModal();irTab('calibracion');pintarCal();$('csel').value=i;pintarCal();$('cn_b').value=k;pintarCalB();
   setTimeout(()=>(soloPurga?$('prepCard'):$('cn_b')).scrollIntoView({behavior:'smooth',block:'center'}),200)}
 function renombrar(i){const n=prompt('Nombre de la estación',nombreEst(i));if(!n||!n.trim())return;
   const up={['/estaciones/'+i+'/info/nombre']:n.trim()};if(hab[i])up['/habilitadas/'+i+'/nombre']=n.trim();db.ref().update(up)}
@@ -729,8 +772,8 @@ function pintarCalB(){
   $('cnTabla').innerHTML=`<table class="tb"><tr><th>Bomba</th><th class="n">mL/s</th><th class="n">mL/min</th><th class="n">Mediciones</th><th class="n">Variación</th><th>Líquido</th></tr>`+NB.map((n,k)=>{const x=nu['Bomba'+(k+1)];
     if(!x)return `<tr><td>${n}</td><td class="n" colspan="4">sin calibrar</td><td></td></tr>`;
     const md=x.medidas||[], ms=md.filter(q=>q.liquido==='solucion'), m=(ms.length?ms:md).slice(-3).map(q=>+q.mlPorSeg), v=m.length>1?(Math.max(...m)-Math.min(...m))/(+x.mlPorSeg)*100:null;
-    return `<tr><td>${n}</td><td class="n"><b>${(+x.mlPorSeg).toFixed(3)}</b></td><td class="n">${(x.mlPorSeg*60).toFixed(1)}</td><td class="n">${(x.medidas||[]).length||1}</td><td class="n">${v===null?'—':`<span class="tag ${v<=5?'ok':'warn'}">${v.toFixed(1)} %</span>`}</td><td>${x.liquido==='solucion'?'<span class="tag ok">solución</span>':'<span class="tag warn">agua: recalibrar con solución</span>'}</td></tr>`}).join('')+'</table>'
-    +'<p class="mut">Se usa el promedio de las últimas 3 mediciones (si hay mediciones con la solución, solo esas). Si la variación pasa de 5 %, repite (revisa burbujas o la manguera). Calibra con la solución real: es más espesa que el agua y la bomba entrega algo distinto.</p>';
+    return `<tr><td>${n}</td><td class="n"><b>${(+x.mlPorSeg).toFixed(3)}</b></td><td class="n">${(x.mlPorSeg*60).toFixed(1)}</td><td class="n">${(x.medidas||[]).length||1}</td><td class="n">${v===null?'—':`<span class="tag ${v<=5?'ok':'warn'}">${v.toFixed(1)} %</span>`}</td><td>${x.liquido==='solucion'?'<span class="tag ok">solución</span>':'<span class="tag ok">agua</span>'}</td></tr>`}).join('')+'</table>'
+    +'<p class="mut">Se usa el promedio de las últimas 3 mediciones (si hay mediciones con la solución, solo esas). Si la variación pasa de 5 %, repite (revisa burbujas o la manguera). Con agua sirve; con la solución real es un poco más exacto (son líquidos parecidos al agua). Lo que más importa: misma manguera, misma altura y el bidón en su lugar.</p>';
   const x=nu['Bomba'+(b+1)], med=x?.medidas||[];
   $('cnMed').innerHTML=med.length?`<b>${NB[b]}</b>: `+med.slice().reverse().map(q=>`${(+q.ml).toFixed(1)} mL en ${(+q.seg).toFixed(2)} s = ${(+q.mlPorSeg).toFixed(3)} mL/s (${q.liquido==='solucion'?'solución':'agua'})`).join(' · ')+` <button class="sec" style="padding:4px 12px;margin-left:6px" onclick="borrarMedidas()">Borrar mediciones</button>`:'';
 }
@@ -746,7 +789,7 @@ async function guardarFactor(){
   const conSol=medidas.filter(q=>q.liquido==='solucion'), base=conSol.length?conSol:medidas, ult=base.slice(-3), prom=ult.reduce((s,q)=>s+q.mlPorSeg,0)/ult.length;
   await r.set({mlPorSeg:prom,mlPorMin:prom*60,ml,seg:sg,medidas,liquido:conSol.length?'solucion':'agua',t:Date.now()});
   const nu2=(await db.ref('/estaciones/'+i+'/calibracion/nutri').get()).val()||{};
-  if([1,2,3,4].every(n=>nu2['Bomba'+n]?.liquido==='solucion')&&confirm('Las 4 bombas (A, B, C y pH) ya están calibradas con la solución. ¿Deseas purgarlas ahora para operar?'))setTimeout(()=>$('prepCard').scrollIntoView({behavior:'smooth'}),300);
+  if(!asis&&[1,2,3,4].every(n=>nu2['Bomba'+n])&&confirm('Las 4 bombas (A, B, C y pH) ya están calibradas. ¿Deseas purgarlas ahora para operar?'))setTimeout(()=>$('prepCard').scrollIntoView({behavior:'smooth'}),300);
   $('cn_ml').value='';log(`${NB[b]} calibrada: ${(ml/sg).toFixed(3)} mL/s (promedio ${prom.toFixed(3)} mL/s, ${ult.length} medición(es))`,'estacion',i);
   pintarCalB();
 }
@@ -1146,5 +1189,6 @@ async function descargarExcel(){
     msg.textContent=`Listo: ${datos.length} lecturas y ${bombas.length} registros de bombas.`;
   }catch(e){msg.textContent='Error: '+e.message}
 }
-</script><div id="modal" class="modal hide" onclick="if(event.target===this)cerrarModal()"><div class="card" id="modalCuerpo"></div></div>
+</script><div id="asisBar" class="asis hide"></div>
+<div id="modal" class="modal hide" onclick="if(event.target===this)cerrarModal()"><div class="card" id="modalCuerpo"></div></div>
 </body></html>
