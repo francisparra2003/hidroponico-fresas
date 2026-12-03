@@ -157,7 +157,7 @@ pre{white-space:pre-wrap;word-break:break-all;background:var(--tint);border:1px 
       </div>
       <div id="prPuntos" class="tbw" style="margin-top:8px"></div></div>
     <div class="card"><h3>💧 Agua del tanque</h3>
-      <p class="mut">Primero calibra el sensor de nivel (arriba) y pon la manguera en el tanque, con la punta a 1–2 cm del fondo. Esta calibración abre la electroválvula, cuenta los litros con el caudalímetro 1 y a la par registra la altura que mide el sensor; al llegar cierra, espera 3 minutos y guarda la relación litros ↔ altura. <b>Vacía el tanque antes</b>: se asume 0 L al iniciar.</p>
+      <p class="mut">Primero calibra el sensor de nivel (arriba) y pon la manguera en el tanque, con la punta a 1–2 cm del fondo. Esta calibración: <b>1)</b> con el tanque vacío comprueba que el sensor mida la presión atmosférica (0 cm); si no, <b>no vale</b> y se cancela. <b>2)</b> Abre la electroválvula, cuenta los litros con el caudalímetro 1 y a la par registra la altura del sensor. <b>3)</b> Al llegar cierra, espera 3 minutos y guarda la relación litros ↔ altura. <b>Vacía el tanque antes.</b></p>
       <label>Litros a ingresar (volumen de trabajo del tanque)<input id="cal_l" type="number" value="25" min="5"></label>
       <div class="row"><button onclick="calAgua('iniciar')">Iniciar</button><button class="red" onclick="calAgua('cancelar')">Cancelar</button></div>
       <div id="calAguaEst" style="margin-top:10px"></div></div>
@@ -709,7 +709,9 @@ function pintarCal(){
   const aut=Object.keys(ests).filter(i=>hab[i]), sig=JSON.stringify(aut.map(i=>[i,nombreEst(i)])), sel=$('csel');
   if(sig!==sigCal){sigCal=sig;const cur=sel.value;sel.innerHTML=aut.map(i=>`<option value="${i}">${esc(nombreEst(i))}</option>`).join('')||'<option value="">Sin estaciones autorizadas</option>';if(aut.includes(cur))sel.value=cur}
   const e=ests[sel.value]||{}, c=e.estado?.calibAgua||{}, f=(v,d)=>v!==undefined?Number(v).toFixed(d):'--';
-  $('calAguaEst').innerHTML=(c.fase==='llenando'||c.fase==='esperando')
+  $('calAguaEst').innerHTML=c.fase==='verificando'
+    ?`<span class="tag wait">Verificando el tanque vacío</span><p class="mut">Con el tanque vacío la manguera está al aire: el sensor debe medir la presión atmosférica (0 cm ± 0,5). Si no, la calibración no vale y se cancela sin abrir la válvula.</p>`
+    :(c.fase==='llenando'||c.fase==='esperando')
     ?`<span class="tag wait">${c.fase==='llenando'?'Llenando':'Esperando 3 min'}</span><div class="bar"><i style="width:${Math.min(100,(c.litros||0)/(c.objetivo||25)*100)}%"></i></div><p class="mut">${f(c.litros,1)} de ${f(c.objetivo,0)} L</p>`
     :`<p class="mut">${c.ok?`Última calibración: ${f(c.lRef,0)} L = <b>${f(c.hRef,1)} cm de agua</b> (${f(c.cmPorLitro,3)} cm por litro). Ahora: ${f(c.altura,1)} cm.`:'Aún sin calibrar.'}${c.msg?`<br>Resultado: ${esc(c.msg)}`:''}</p>${c.ok&&c.nivelLleno!==undefined?`<p class="mut"><span class="tag ok">Aplicado</span> Tanque de <b>${f(c.lRef,0)} L</b>: lleno a ${f(c.nivelLleno,1)} cm de agua · llenar desde ${f(c.nivelBajo,1)} cm (85 %) · vacío ${f(c.nivelVacio,1)} cm (30 %). Las dosis se calculan para ${f(c.lRef,0)} L.</p>`:''}`;
   sincronizarNivelesCal(sel.value,c);
