@@ -359,8 +359,9 @@ function cardEst(i,adm){
   return `<div class="card"><h3>${nombreEst(i)}</h3>
     <span class="tag ${enLinea(e)?'ok':'warn'}">${enLinea(e)?'En línea':'Sin conexión'}</span> <span class="tag">${c.activa?'Con cultivo':'Libre'}</span>
     ${adm?`<p class="mut">${ls.length} lote(s) ocupados · ${pl} de ${hab[i]?.capacidad||'—'} plantas</p>`:''}
-    <div class="vals"><span>pH<br><b>${f(s.pH,2)}</b></span><span>TDS ppm<br><b>${f(s.TDS,0)}</b></span><span>Solución °C<br><b>${f(s.Temperatura1,1)}</b></span>
-    <span>Ambiente °C<br><b>${f(s.Temperatura2,1)}</b></span><span>Agua cm<br><b>${f(s.Altura,1)}</b></span><span>Volumen L<br><b>${f(s.Litros,0)}</b></span><span>Conduct. µS/cm<br><b>${f(s.Conductividad,0)}</b></span><span>Salida bomba L/min<br><b>${f(s.Flujo,2)}</b></span><span>Entrada tanque L/min<br><b>${f(s.Flujo2,2)}</b></span></div>
+    <div class="vals"><span>pH<br><b>${f(s.pH,2)}</b></span><span>TDS ppm<br><b>${f(s.TDS,0)}</b>${s.TdsSensorOk===false?'<br><small style="color:var(--bad,#b3261e)">⚠ revisar sonda</small>':''}</span><span>Solución °C<br><b>${f(s.Temperatura1,1)}</b></span>
+    <span>Ambiente °C<br><b>${f(s.Temperatura2,1)}</b></span><span>Agua cm<br><b>${f(s.Altura,1)}</b>${s.NivelReposo===undefined?'':`<br><small class="mut">${s.NivelReposo?'en reposo ✓':'en movimiento'}</small>`}</span><span>Volumen L<br><b>${f(s.Litros,0)}</b></span><span>Conduct. µS/cm<br><b>${f(s.Conductividad,0)}</b></span><span>Salida bomba L/min<br><b>${f(s.Flujo,2)}</b></span><span>Entrada tanque L/min<br><b>${f(s.Flujo2,2)}</b></span></div>
+    ${s.HistPendientes>0?`<p class="mut">${s.HistPendientes} registros del historial esperando internet (se envían solos)</p>`:''}
     <p class="mut">Cultivo: ${c.cultivo||'—'} · ${c.modo==='manual'?'Manual':'Automático'}<br>Última acción: ${e.estado?.ultimaAccion||'—'}</p>
     <div style="display:flex;gap:4px;flex-wrap:wrap">${P.map(([k,n])=>`<span class="tag ${eb[k]?'ok':''}">${n} ${eb[k]?'ON':'OFF'}</span>`).join('')}</div>
     ${adm?`<div class="row"><button class="${c.modo==='manual'?'sec':''}" onclick="setModo('${i}','auto')">Auto</button><button class="${c.modo==='manual'?'':'sec'}" onclick="setModo('${i}','manual')">Manual</button></div>
