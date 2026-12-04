@@ -1003,7 +1003,15 @@ const itemsSel=()=>rol==='esp'?(miEst?[['e',miEst]]:[]):[...[...selE].map(i=>['e
 const estDe=([t,id])=>t==='e'?id:lotes[id].estacionId;
 const nomItem=([t,id])=>t==='l'?`${lotes[id].nombre} (${nombreEst(lotes[id].estacionId)})`:nombreEst(id);
 // Inicio de operación de cada estación (lo informa la ESP32); con la casilla marcada no se muestra lo anterior
-const inicioDe=st=>$('h_ini')?.checked?((ests[st]?.estado?.acumulado?.inicio||0)*1000):0;
+// Totales de la estación + el ajuste "unir con el periodo anterior" (guardado en Firebase por la web;
+// vale solo mientras la ESP32 mantenga el mismo inicio: si se marca otro inicio, se ignora)
+function acumDe(i){
+  const a=ests[i]?.estado?.acumulado; if(!a)return a;
+  const aj=ests[i]?.acumAjuste; if(!aj||aj.base!==a.inicio)return a;
+  const r=JSON.parse(JSON.stringify(a)); r.inicio=aj.inicio;
+  EQ.forEach(([k],j)=>{const x=r[k]=r[k]||{}; x.n=(+x.n||0)+(+aj['n'+j]||0); x.seg=(+x.seg||0)+(+aj['s'+j]||0); if(j<4)x.ml=(+x.ml||0)+(+aj['m'+j]||0)});
+  r.litrosEntrada=(+r.litrosEntrada||0)+(+aj.litrosEntrada||0); r.litrosCirc=(+r.litrosCirc||0)+(+aj.litrosCirc||0); r.unido=true; return r}
+const inicioDe=st=>$('h_ini')?.checked?((acumDe(st)?.inicio||0)*1000):0;
 const enItem=(it,ms)=>ms>=inicioDe(estDe(it))&&(it[0]==='e'||contratosLote(it[1]).some(c=>ms>=c.fechaInicio&&ms<=c.fechaFin));
 
 let tH=null, charts=[], evChart=null, evDatos=[], evRango=[0,0], cargaN=0;
@@ -1071,8 +1079,45 @@ const nivelTxt=(cm,l,hayL)=>`${cm>0?'subió':cm<0?'bajó':'sin cambio'} ${nf(Mat
 // ---- Totales desde el inicio de operación (los cuenta la ESP32 y los guarda en su memoria) ----
 function marcarInicio(i){
   if(!confirm(`¿Marcar AHORA como inicio de operación de ${nombreEst(i)}? Los totales (encendidos, tiempos, mL y litros) vuelven a cero desde este momento. El historial detallado no se borra.`))return;
-  db.ref('/estaciones/'+i+'/calibracion/operacion').set({ver:Date.now(),orden:'iniciar'});log('Inicio de operación marcado: totales en cero','estacion',i)}
-function verDesdeInicio(i){const a=ests[i]?.estado?.acumulado;if(!a?.inicio)return;
+  db.ref('/estaciones/'+i+'/calibracion/operacion').set({ver:Date.now(),orden:'iniciar'});db.ref('/estaciones/'+i+'/acumAjuste').remove();log('Inicio de operación marcado: totales en cero','estacion',i)}
+// Unir con el periodo anterior: suma (desde /eventos) lo que pasó entre una fecha elegida y el
+// inicio actual, y mueve el inicio de operación a esa fecha. Para cuando se marcó un inicio por error.
+let unirCalc=null;
+function unirPeriodo(i){
+  const a=acumDe(i);if(!a?.inicio){alert('La estación aún no informa su inicio de operación.');return}
+  const iniMs=a.inicio*1000, d=new Date(iniMs-60*60000), loc=new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);
+  $('modalCuerpo').innerHTML=`<h3>Unir con el periodo anterior</h3>
+    <p class="mut">Inicio actual: <b>${fFecha(iniMs)}</b>. Elige desde cuándo debe contar la operación: se sumarán a los totales los encendidos de bombas y electroválvula registrados entre esa fecha y el inicio actual, y el inicio pasará a esa fecha.</p>
+    <label>Nuevo inicio de operación</label><input type="datetime-local" id="unirDesde" value="${loc}" onchange="unirPrevia('${i}')">
+    <div id="unirPrev" class="mut" style="margin-top:10px">Calculando…</div>
+    <div class="row"><button id="unirOk" onclick="unirConfirmar('${i}')" disabled>Unir y guardar</button><button class="sec" onclick="cerrarModal()">Cancelar</button></div>`;
+  $('modal').classList.remove('hide');unirPrevia(i)}
+async function unirPrevia(i){
+  const a=acumDe(i), iniMs=a.inicio*1000, desde=new Date($('unirDesde').value).getTime();
+  $('unirOk').disabled=true;unirCalc=null;
+  if(!(desde<iniMs)){$('unirPrev').innerHTML='La fecha debe ser anterior al inicio actual.';return}
+  const sn=await qEv(i,desde,iniMs-1000,5000).once('value'), ev=[];sn.forEach(c=>{ev.push(c.val())});
+  const B=estadoBombas(ests[i]||{}), idx=Object.fromEntries(EQ.map(([k],j)=>[k,j]));
+  const n=[0,0,0,0,0,0], seg=[0,0,0,0,0,0], ml=[0,0,0,0]; let lEnt=0,lCirc=0;
+  ev.forEach(x=>{const j=idx[x.eq];if(j===undefined)return;
+    if(x.on)n[j]++;else{const du=+x.dur||0;seg[j]+=du;if(j<4)ml[j]+=du*(B[j]?.mlps||0);
+      if(j===5&&x.litros>0)lEnt+=+x.litros;if(j===4&&x.litros>0)lCirc+=+x.litros}});
+  unirCalc={inicio:Math.floor(desde/1000),n,seg,ml,litrosEntrada:+lEnt.toFixed(2),litrosCirc:+lCirc.toFixed(1)};
+  const filas=EQ.map(([k,nom],j)=>`<tr><td>${nom}</td><td class="n">${n[j]}</td><td class="n">${durTxt(seg[j])}</td><td>${j<4?ml[j].toFixed(1)+' mL':j===5?lEnt.toFixed(1)+' L':j===4?lCirc.toFixed(0)+' L':''}</td></tr>`).join('');
+  $('unirPrev').innerHTML=`${ev.length} eventos entre ${fFecha(desde)} y ${fFecha(iniMs)}. Se sumará:
+    <div class="tbw"><table class="tb"><tr><th>Equipo</th><th class="n">Encendidos</th><th class="n">Tiempo</th><th>Dosificado / agua</th></tr>${filas}</table></div>`;
+  $('unirOk').disabled=!ev.length}
+function unirConfirmar(i){
+  if(!unirCalc)return;
+  const base=ests[i]?.estado?.acumulado?.inicio; if(!base)return;
+  const prev=ests[i]?.acumAjuste?.base===base?ests[i].acumAjuste:{}, c=unirCalc, o={base,inicio:c.inicio,t:Date.now()};
+  c.n.forEach((v,j)=>o['n'+j]=(+prev['n'+j]||0)+v); c.seg.forEach((v,j)=>o['s'+j]=+((+prev['s'+j]||0)+v).toFixed(1));
+  c.ml.forEach((v,j)=>o['m'+j]=+((+prev['m'+j]||0)+v).toFixed(2));
+  o.litrosEntrada=+((+prev.litrosEntrada||0)+c.litrosEntrada).toFixed(2); o.litrosCirc=+((+prev.litrosCirc||0)+c.litrosCirc).toFixed(1);
+  db.ref('/estaciones/'+i+'/acumAjuste').set(o).then(()=>{
+    log(`Inicio de operación unido con el periodo anterior (desde ${fFecha(c.inicio*1000)})`,'estacion',i);
+    cerrarModal();pintarAcum()}).catch(er=>alert('No se pudo guardar: '+er.message))}
+function verDesdeInicio(i){const a=acumDe(i);if(!a?.inicio)return;
   $('h_ini').checked=true;$('hd').value='';$('hh').value='';cargarHist();
   setTimeout(()=>$('evRes').scrollIntoView({behavior:'smooth',block:'start'}),400)}
 function filasAcum(a){
@@ -1081,13 +1126,13 @@ function filasAcum(a){
     return {k,n,veces:x.n||0,seg:+x.seg||0,extra}})}
 function pintarAcum(){
   const sts=[...new Set(itemsSel().map(estDe))];
-  $('acumBox').innerHTML=sts.length?sts.map(i=>{const a=ests[i]?.estado?.acumulado;
+  $('acumBox').innerHTML=sts.length?sts.map(i=>{const a=acumDe(i);
     if(!a)return `<p class="mut"><b>${esc(nombreEst(i))}</b>: la estación aún no informa totales (llegan con el firmware nuevo).</p>`;
     const desde=a.inicio?new Date(a.inicio*1000):null, dias=desde?(Date.now()-desde)/864e5:0;
-    return `<p style="margin:6px 0"><b>${esc(nombreEst(i))}</b> · desde <b>${desde?fFecha(desde.getTime()):'—'}</b>${desde?` <span class="mut">(hace ${dias<1?durTxt(dias*86400):dias.toFixed(1)+' días'})</span>`:''}</p>
+    return `<p style="margin:6px 0"><b>${esc(nombreEst(i))}</b> · desde <b>${desde?fFecha(desde.getTime()):'—'}</b>${a.unido?' <span class="tag">unido con el periodo anterior</span>':''}${desde?` <span class="mut">(hace ${dias<1?durTxt(dias*86400):dias.toFixed(1)+' días'})</span>`:''}</p>
       <div class="tbw"><table class="tb"><tr><th>Equipo</th><th class="n">Encendidos</th><th class="n">Tiempo encendido</th><th class="n">% del tiempo</th><th>Dosificado / agua</th></tr>`
       +filasAcum(a).map(r=>`<tr><td>${r.n}</td><td class="n">${r.veces}</td><td class="n">${durTxt(r.seg)}</td><td class="n">${desde&&dias>0?(r.seg/(dias*864)).toFixed(1)+' %':'—'}</td><td>${r.extra}</td></tr>`).join('')+`</table></div>
-      <div class="row"><button class="sec" onclick="verDesdeInicio('${i}')">Ver el detalle desde el inicio</button>${rol==='admin'?`<button class="sec" onclick="marcarInicio('${i}')">Marcar nuevo inicio de operación</button>`:''}</div>`}).join('')
+      <div class="row"><button class="sec" onclick="verDesdeInicio('${i}')">Ver el detalle desde el inicio</button>${rol==='admin'?`<button class="sec" onclick="marcarInicio('${i}')">Marcar nuevo inicio de operación</button><button class="sec" onclick="unirPeriodo('${i}')">Unir con el periodo anterior</button>`:''}</div>`}).join('')
     :'<p class="mut">Selecciona una estación o un lote arriba.</p>'}
 setInterval(()=>{if(tabAct==='historial')pintarAcum()},30000);
 function pintarEventos(){
@@ -1200,7 +1245,7 @@ async function descargarExcel(){
     const wb=XLSX.utils.book_new(), add=(rows,n,v)=>{const ws=hoja(rows,v);anchos(ws,rows);XLSX.utils.book_append_sheet(wb,ws,n)};
     add(datos,'Lecturas','Sin lecturas');add(resumen,'Resumen sensores','Sin lecturas');
     add(bombas,'Bombas y valvula','Sin registros de bombas');add(resBombas,'Resumen bombas','Sin registros de bombas');
-    const totales=[];[...ids].forEach(id=>{const a=ests[id]?.estado?.acumulado;if(!a)return;
+    const totales=[];[...ids].forEach(id=>{const a=acumDe(id);if(!a)return;
       filasAcum(a).forEach(r=>totales.push({'Estación':nombreEst(id),'Desde':a.inicio?fh(a.inicio*1000):'','Equipo':r.n,'Encendidos':r.veces,'Tiempo encendido (h)':+(r.seg/3600).toFixed(2),'Dosificado / agua':r.extra}))});
     add(totales,'Totales desde inicio','La estación aún no informa totales');
     XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(filtros),'Filtros');
