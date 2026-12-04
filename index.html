@@ -932,7 +932,7 @@ function pintarCalPres(){
   const i=$('csel').value, c=ests[i]?.estado?.calibPres||{}, f=(v,d)=>v===undefined||v===null||isNaN(v)?'--':Number(v).toFixed(d);
   $('prEstado').innerHTML=c.responde===undefined?'<span class="mut">La estación aún no informa el sensor de presión (llega con el firmware nuevo).</span>'
     :`${c.responde?'<span class="tag ok">Responde</span>':'<span class="tag warn">No responde: revisar cables (VCC 3,3 V, OUT, SCK, GND)</span>'}
-      ${c.hz!==undefined?`<span class="mut">${f(c.hz,1)} lecturas/s${c.falsas?` · <b style="color:var(--bad,#b3261e)">${c.falsas} lecturas falsas</b>`:''}${c.sat?` · ${c.sat} saturadas`:''} ·</span>`:''}
+      ${c.hz!==undefined?`<span class="mut">${f(c.hz,1)} lecturas/s${c.falsas?` · <b style="color:var(--bad,#b3261e)">${c.falsas} lecturas falsas</b>`:''}${c.sat?` · <b style="color:var(--bad,#b3261e)">${c.sat} saturadas</b>`:''}${c.ultima!==undefined&&!c.responde?` · última ${f(c.ultima,0)}`:''}${c.reinicios?` · ${c.reinicios} reinicios del chip`:''} ·</span>`:''}
       ${c.ok?`<span class="tag ok">Calibrado</span> <b>${f(c.cm,1)} cm de agua</b> sobre la punta`:'<span class="tag wait">Sin calibrar</span>'}
       <span class="mut"> · lectura cruda ${f(c.raw,0)}${c.ok?` · ${f(Math.abs(c.k),0)} cuentas por cm · error máx. ${f(c.errMax,2)} cm`:''}</span>
       ${!c.responde&&c.msg?`<div class="mut" style="margin-top:4px">Motivo: ${esc(c.msg)}</div>`:''}`;
