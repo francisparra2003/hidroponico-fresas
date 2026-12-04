@@ -144,7 +144,7 @@ pre{white-space:pre-wrap;word-break:break-all;background:var(--tint);border:1px 
       <div id="prEstado" style="margin:6px 0 10px"></div>
       <div class="grid">
         <div><h4 class="sub" style="margin-top:0">1. Cero (al aire)</h4>
-          <p class="mut">Saca la punta de la manguera del agua y déjala colgando al aire, sin gotas dentro. Mide (3 s).</p>
+          <p class="mut">Saca la punta de la manguera del agua y déjala colgando al aire, sin gotas dentro. Espera sola a que se asiente (1 min o más) y mide 10 s.</p>
           <button class="sec" onclick="presCero()">1. Medir cero</button></div>
         <div><h4 class="sub" style="margin-top:0">2. Profundidades</h4>
           <p class="mut">En tu recipiente de 20 cm: punta de la manguera <b>tocando el fondo</b>, vertical y sin que se mueva. Echa agua hasta 5 cm (medidos desde el fondo), escribe 5 y mide; luego 10, 15 y 20 cm. No saques la manguera entre puntos.</p>
@@ -941,7 +941,7 @@ function pintarCalPres(){
   $('prPuntos').innerHTML=`<table class="tb"><tr><th>Punto</th><th class="n">Profundidad</th><th class="n">Lectura promedio</th></tr>
     <tr><td>Cero (al aire)</td><td class="n">0 cm</td><td class="n">${c.ceroHay?f(c.ceroMed,0):'<span class="mut">sin medir</span>'}</td></tr>`
     +pts.map((p,k)=>`<tr><td>${k+1}</td><td class="n">${f(p.cm,1)} cm</td><td class="n">${f(p.raw,0)}</td></tr>`).join('')+'</table>'
-    +(c.midiendo?`<span class="tag wait">Midiendo… ${c.n||0}/30</span><div class="bar"><i style="width:${(c.n||0)/30*100}%"></i></div>`:'')
+    +(c.midiendo&&c.estab?`<span class="tag wait">Esperando que se asiente… ${c.estabSeg||0} s</span> <span class="mut">varía ${f(c.estabVar,0)} cuentas en 20 s (quieto: menos de ${f(c.estabUmbral,0)}; mínimo 60 s, máximo 4 min). No muevas la manguera.</span><div class="bar"><i style="width:${Math.min(100,(c.estabSeg||0)/60*100)}%"></i></div>`:c.midiendo?`<span class="tag wait">Midiendo… ${c.n||0}/${c.obj||30}</span><div class="bar"><i style="width:${(c.n||0)/(c.obj||30)*100}%"></i></div>`:'')
     +(c.msg?`<p class="mut" style="margin:6px 0">Estación: ${esc(c.msg)}</p>`:'');
 }
 function borrarMedidas(){const i=$('csel').value, b=+$('cn_b').value;
