@@ -202,6 +202,14 @@ pre{white-space:pre-wrap;word-break:break-all;background:var(--tint);border:1px 
           <div id="phRes"></div></div>
       </div>
       <div class="row" style="margin-top:10px"><button id="ph_fin" onclick="phTerminar()">5. Terminar (sonda de vuelta en el tanque)</button><button class="sec" onclick="phDefecto()">Valores de fábrica</button></div></div>
+    <div class="card" id="tdsCard" style="grid-column:1/-1"><h3>🧂 Sensor de TDS / conductividad</h3>
+      <p class="mut">El factor actual es la <b>calibración original del código (0,641)</b>. Úsalo para comprobarla o re-calibrar si cambias la sonda o su alimentación (5 V ↔ 3,3 V): mide con una <b>solución patrón de conductividad</b> (el sobre, normalmente <b>1413 µS/cm</b>, que equivale a 706 ppm en la escala 500 que usa la estación). Prepárala como dice el sobre, a temperatura ambiente, en un vaso limpio. Enjuaga la sonda TDS con agua destilada, sécala y sumérgela en la solución (sin tocar el fondo ni las paredes). Al medir, la estación espera 30 s a que se asiente y promedia ~1 min. Si ya hay una preparación, su TDS de referencia se corrige con el factor nuevo.</p>
+      <div id="tdsEstado" style="margin:6px 0 10px"></div>
+      <div class="row" style="align-items:flex-end"><label style="max-width:220px">Solución patrón (µS/cm)<input id="tds_us" type="number" step="1" min="100" value="1413"></label>
+        <button id="tds_m" onclick="tdsOrden('medir')">1. Medir en la solución patrón</button>
+        <button id="tds_g" onclick="tdsOrden('guardar')">2. Guardar factor</button>
+        <button class="sec" onclick="if(confirm('¿Volver a la calibración original del código (0,641)?'))tdsOrden('defecto')">Calibración original</button></div>
+      <div id="tdsRes" class="mut" style="margin-top:8px"></div></div>
     <div class="card" id="flujoCard" style="grid-column:1/-1"><h3>🌊 Caudalímetros <span class="mut" style="font:400 14px 'Bricolage Grotesque'">(opcional)</span></h3>
       <p class="mut">Sensor 1 = entrada al tanque (electroválvula) · Sensor 2 = salida de la bomba del tanque. Si cambias un sensor, carga el valor nominal de su modelo y, mejor aún, calíbralo con un balde: cuantos más litros, más preciso (5–10 L recomendado). Mientras cuenta, el control automático se pausa.</p>
       <div class="row"><label>Sensor<select id="fl_s" onchange="pintarCalFlujo()"><option value="0">1 · Entrada al tanque</option><option value="1">2 · Salida de la bomba</option></select></label></div>
@@ -514,6 +522,8 @@ function checklistAuto(i,yaEnAuto){
     ca.ok?'':`<button class="sec" style="padding:6px 12px" onclick="irCalibrarSeccion('${i}','calAguaEst')">Calibrar</button>`]);
   items.push([cp.ok?'ok':'aviso','Sensor de pH calibrado (recomendado)',cp.ok?`pH ${f(cp.p1,2)} = ${f(cp.v1,3)} V · pH ${f(cp.p2,2)} = ${f(cp.v2,3)} V`:'usa los valores de fábrica del código',
     cp.ok?'':`<button class="sec" style="padding:6px 12px" onclick="irCalibrarSeccion('${i}','phCard')">Calibrar</button>`]);
+  {const ct=e.estado?.calibTds; if(ct){const cal=Math.abs(ct.k-ct.kDef)>0.0005;
+    items.push(['ok','Sensor TDS calibrado',cal?`calibrado en la web · factor ${f(ct.k,3)}`:`calibración original del código · factor ${f(ct.k,3)}`,''])}}
   items.push(['ok','Caudalímetros (opcional)',cf.ppl1?`sensor 1: ${f(cf.ppl1,1)} pulsos/L · sensor 2: ${f(cf.ppl2,1)} pulsos/L`:'calibración original (480,5 / 460,5 pulsos/L)','']);
   items.push([e.config?.activa?'ok':'aviso','Estación activa (lote o cultivo propio)',e.config?.activa?`la estación trabaja · cultivo ${esc(e.config?.cultivo||'—')}`:'sin lote activo: en automático la estación deja todo apagado. Para pruebas o un cultivo propio, actívala aquí',
     e.config?.activa?'':`<button class="sec" style="padding:6px 12px" onclick="activarSinLote('${i}')">Activar</button>`]);
@@ -669,11 +679,11 @@ function pintarLog(){
 // ================= PROGRAMACIÓN =================
 // Rangos de operación: se cargan solos según la opción elegida
 const RANGOS={
-  etiqueta:{nom:'Automático: rangos óptimos de la etiqueta Hidroponía Ecuador',phMin:5.5,phMax:6.5,tdsMin:750,tdsMax:1500,tempMin:15,tempMax:25},
-  frutilla:{nom:'Frutilla estricto (parte baja de la etiqueta)',phMin:5.5,phMax:6.2,tdsMin:750,tdsMax:900,tempMin:15,tempMax:25}};
+  etiqueta:{nom:'Automático: rangos óptimos de la etiqueta Hidroponía Ecuador (CE 0,75–1,5 mS/cm)',phMin:5.5,phMax:6.5,tdsMin:375,tdsMax:750,tempMin:15,tempMax:25},
+  frutilla:{nom:'Frutilla estricto (parte baja de la etiqueta)',phMin:5.5,phMax:6.2,tdsMin:375,tdsMax:450,tempMin:15,tempMax:25}};
 const CAMPOS_RANGO=['phMin','phMax','tdsMin','tdsMax','tempMin','tempMax'];
 const PROG=[
- ['Rangos de operación',[['phMin','pH mínimo',5.5],['phMax','pH máximo',6.5],['tdsMin','TDS mínimo (ppm)',750],['tdsMax','TDS máximo (ppm)',1500],['tempMin','Temp. mínima (°C)',15],['tempMax','Temp. máxima (°C)',25]]],
+ ['Rangos de operación',[['phMin','pH mínimo',5.5],['phMax','pH máximo',6.5],['tdsMin','TDS mínimo (ppm, escala 500: CE = ppm × 2 µS/cm)',375],['tdsMax','TDS máximo (ppm)',750],['tempMin','Temp. mínima (°C)',15],['tempMax','Temp. máxima (°C)',25]]],
  ['Nutrientes A, B y C (dosis de la etiqueta por litro)',[['mlA','A (mL por litro)',2],['mlB','B (mL por litro)',1],['mlC','C (mL por litro)',1],['iniPct','Preparación inicial (% de la etiqueta; 100 = receta completa)',100],['prepRondas','Rondas de la preparación',2],['prepPausaMin','Pausa entre rondas (min)',300],['cortaPct','Dosis corta máx. (% de la etiqueta)',10],['mezclaSeg','Espera entre cada nutriente (s)',60]]],
  ['pH (regulador: frasco de 60 cc en 300 mL de agua)',[['phDosisMl','Dosis corta de regulador diluido (mL para 200 L)',2],['esperaMin','Espera antes de volver a medir (min)',10]]],
  ['Bomba del tanque (de noche descansa más: las plantas transpiran menos)',[['cicloOnMin','Día: encendida (min)',15],['cicloOffMin','Día: apagada (min)',15],['cicloNocheOnMin','Noche: encendida (min)',15],['cicloNocheOffMin','Noche: apagada (min)',45],['nocheIni','Noche desde (hora 0–23)',19],['nocheFin','Noche hasta (hora 0–23)',6]]],
@@ -781,7 +791,7 @@ function pintarCalB(){
   }
   $('cnEst').innerHTML=h;
   pintarPrep();
-  pintarCalPh();
+  pintarCalPh();pintarCalTds();
   pintarCalFlujo();
   pintarCalPres();
   // Tabla de bombas: promedio de las últimas 3 mediciones y repetibilidad
@@ -819,7 +829,7 @@ function confirmarPurgaOp(k){const i=$('csel').value;if(!i)return;db.ref('/estac
 function valoresPrep(e){const p=e.programa||{}, sL=e.sensores?.Litros;
   return {mlL:[p.mlA??2,p.mlB??1,p.mlC??1],mezcla:p.mezclaSeg??60,espera:p.esperaMin??10,corta:p.cortaPct??10,ini:p.iniPct??100,
     rondas:Math.max(1,Math.round(p.prepRondas??2)),pausa:p.prepPausaMin??300,ref:p.tdsModo!=='rango',
-    litros:sL>5?Math.round(sL):(e.estado?.calibAgua?.ok&&e.estado.calibAgua.lRef?Math.round(e.estado.calibAgua.lRef):(p.litrosTanque??25)),tmin:p.tdsMin??750,tmax:p.tdsMax??1500,phMin:p.phMin??5.5,phMax:p.phMax??6.5,phMl:p.phDosisMl??2}}
+    litros:sL>5?Math.round(sL):(e.estado?.calibAgua?.ok&&e.estado.calibAgua.lRef?Math.round(e.estado.calibAgua.lRef):(p.litrosTanque??25)),tmin:p.tdsMin??375,tmax:p.tdsMax??750,phMin:p.phMin??5.5,phMax:p.phMax??6.5,phMl:p.phDosisMl??2}}
 function pintarPrep(){
   const i=$('csel').value, e=ests[i]||{}, B=estadoBombas(e), v=valoresPrep(e), d=e.estado?.dosif;
   const todasCal=B.every(b=>b.cal), abcOk=B.slice(0,3).every(b=>b.cal&&b.purg);
@@ -882,6 +892,22 @@ function phGuardar(){const i=$('csel').value, c=calPh[i]||{}, cp=ests[i]?.estado
   ordenPh({orden:'guardar',v1:c.p1.v,p1:c.p1.ph,v2:c.p2.v,p2:c.p2.ph,t});log(`Calibración de pH enviada: pH ${c.p1.ph} = ${c.p1.v.toFixed(3)} V, pH ${c.p2.ph} = ${c.p2.v.toFixed(3)} V`,'estacion',i)}
 function phTerminar(){const i=ordenPh({orden:'terminar'});if(i)log('Calibración de pH terminada: la sonda vuelve al tanque','estacion',i)}
 function phDefecto(){if(!confirm('¿Volver a los valores de fábrica del código (pH 7 = 2,501 V; pH 4 = 3,000 V)?'))return;const i=ordenPh({orden:'defecto'});if(i)log('Calibración de pH: valores de fábrica','estacion',i)}
+// ---- Calibración del sensor TDS (factor con solución patrón) ----
+function tdsOrden(orden){const i=$('csel').value;if(!i)return;const us=parseFloat($('tds_us').value)||1413;
+  db.ref('/estaciones/'+i+'/calibracion/tds').set({ver:Date.now(),orden,us});
+  log(`Sensor TDS: ${orden==='medir'?'midiendo en solución de '+us+' µS/cm':orden==='guardar'?'factor guardado':'factor de fábrica'}`,'estacion',i)}
+function pintarCalTds(){
+  const i=$('csel').value, c=ests[i]?.estado?.calibTds, f=(v,d)=>v===undefined||v===null||isNaN(v)?'--':Number(v).toFixed(d);
+  if(!$('tdsEstado'))return;
+  if(!c){$('tdsEstado').innerHTML='<span class="mut">La estación aún no informa (necesita el firmware nuevo).</span>';$('tdsRes').innerHTML='';return}
+  const cal=Math.abs(c.k-c.kDef)>0.0005;
+  $('tdsEstado').innerHTML=(c.midiendo
+    ?`<span class="tag wait">${(c.desc||0)<10?`Asentando… ${c.desc||0}/10`:`Midiendo… ${c.n||0}/20`}</span><div class="bar"><i style="width:${(((c.desc||0)+(c.n||0))/30*100).toFixed(0)}%"></i></div>`
+    :`<span class="tag ok">${cal?'Calibrado en la web':'Calibración original del código'}</span>`)
+    +` <span class="mut">factor ${f(c.k,3)} · lectura en vivo <b>${f(c.ppm,0)} ppm</b> (${f(c.ppm*2,0)} µS/cm)${c.ref>0?` · TDS de referencia ${f(c.ref,0)} ppm`:''}</span>`;
+  $('tdsRes').innerHTML=c.msg?esc(c.msg):'';
+  $('tds_g').disabled=!(c.kNuevo>0);$('tds_g').style.opacity=c.kNuevo>0?1:.45;
+  $('tds_m').disabled=!!c.midiendo;$('tds_m').style.opacity=c.midiendo?.45:1}
 function pintarCalPh(){
   const i=$('csel').value, e=ests[i]||{}, cp=e.estado?.calibPh||{}, c=calPh[i]=calPh[i]||{}, f=(v,d)=>v===undefined||v===null||isNaN(v)?'--':Number(v).toFixed(d);
   // cuando la estación termina una medición, se guarda el resultado del punto
