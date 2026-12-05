@@ -1021,6 +1021,11 @@ function qRango(nodo,id,a,b,lim){
 }
 const qHist=(id,a,b,lim)=>qRango('historial',id,a,b,lim);
 const qEv=(id,a,b,lim)=>qRango('eventos',id,a,b,lim);
+// Corrección de escala del TDS: lo guardado ANTES de estado/correccionTds.hasta (firmware viejo, sin el
+// × 0,5 de la calibración) se muestra y exporta × factor. Los datos de Firebase no se modifican.
+function corrHist(e,rows){const c=ests[e]?.estado?.correccionTds;if(!c?.hasta||!rows)return rows;const f=+c.factor||0.5;
+  return rows.map(x=>x.t<c.hasta?{...x,...(x.TDS!=null?{TDS:+x.TDS*f}:{}),...(x.Conductividad!=null?{Conductividad:+x.Conductividad*f}:{})}:x)}
+const leerHist=(e,a,b,lim)=>leer(qHist(e,a,b,lim)).then(r=>corrHist(e,r));
 const leer=q=>q.once('value').then(sn=>Object.values(sn.val()||{}).sort((p,q)=>p.t-q.t)).catch(()=>[]);
 
 // Lo seleccionado: [['e',estación] | ['l',lote]]; un lote solo cuenta durante sus contratos
@@ -1046,7 +1051,7 @@ function cargarHist(){
   const items=itemsSel(), [a,b]=rango('hd','hh'), vsel=$('hvar').value, n=++cargaN;
   const sts=[...new Set(items.map(estDe))];
   Promise.all([
-    Promise.all(sts.map(e=>leer(qHist(e,Math.max(a,inicioDe(e)||-Infinity),b,3000)).then(r=>[e,r]))),
+    Promise.all(sts.map(e=>leerHist(e,Math.max(a,inicioDe(e)||-Infinity),b,3000).then(r=>[e,r]))),
     Promise.all(sts.map(e=>leer(qEv(e,Math.max(a,inicioDe(e)||-Infinity),b,3000)).then(r=>[e,r])))
   ]).then(([rh,re])=>{
     if(n!==cargaN)return;                       // llegó una carga más nueva
@@ -1064,7 +1069,7 @@ function cargarHist(){
       $('chs_'+k).innerHTML=series.map(s=>{const y=s.data.map(p=>p.y);
         if(!y.length)return `${esc(s.label)}: sin lecturas de esta variable en el periodo`;
         const mn=Math.min(...y),mx=Math.max(...y),ult=y[y.length-1],cam=ult-y[0];
-        return `<b>${esc(s.label)}</b>: mín ${nf(mn,v[2])} · máx ${nf(mx,v[2])} · última ${nf(ult,v[2])} · cambio ${sg(cam,v[2])} ${v[3]}`}).join('<br>');
+        return `<b>${esc(s.label)}</b>: mín ${nf(mn,v[2])} · máx ${nf(mx,v[2])} · última ${nf(ult,v[2])} · cambio ${sg(cam,v[2])} ${v[3]}`}).join('<br>')+((v[0]==='TDS'||v[0]==='Conductividad')?sts.map(e=>ests[e]?.estado?.correccionTds?.hasta?`<br><span class="mut">${esc(nombreEst(e))}: lo registrado antes del ${fFecha(ests[e].estado.correccionTds.hasta*1000)} se muestra corregido × 0,5 (escala de la calibración del TDS)</span>`:'').join(''):'');
     });
     // Eventos de relés (sin duplicar si se elige una estación y uno de sus lotes)
     const vistos=new Set();evDatos=[];
@@ -1231,7 +1236,7 @@ async function descargarExcel(){
       const actEn=ms=>delLote.filter(([k])=>en(k,ms).length);
       const vale=act=>selE.has(id)||act.some(([k])=>selL.has(k));   // estación elegida O lote elegido activo en ese momento
       const desde=Math.max(a,inicioDe(id)||-Infinity);       // misma casilla "solo desde el inicio de operación"
-      (await leer(qHist(id,desde,b,50000))).forEach(x=>{const ms=x.t*1000,act=actEn(ms);if(ms>=inicioDe(id)&&vale(act))filas.push({ms,id,act,x})});
+      (await leerHist(id,desde,b,50000)).forEach(x=>{const ms=x.t*1000,act=actEn(ms);if(ms>=inicioDe(id)&&vale(act))filas.push({ms,id,act,x})});
       (await leer(qEv(id,desde,b,50000))).forEach(x=>{const ms=x.t*1000,act=actEn(ms);if(ms>=inicioDe(id)&&vale(act))evs.push({ms,id,act,x})});
     }
     if(!filas.length&&!evs.length){msg.textContent='No hay datos con esos filtros.';return}
