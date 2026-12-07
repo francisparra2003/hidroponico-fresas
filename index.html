@@ -79,6 +79,44 @@ details.ayuda{margin:2px 0 10px}details.ayuda>summary{cursor:pointer;color:var(-
 details.mas{margin-top:8px}details.mas>summary{cursor:pointer;color:var(--mut);font-size:13px}
 .volver{margin:14px 0 0}
 @media(max-width:600px){header{padding:8px 12px 0}main{padding:4px 12px 40px}}
+
+/* ---- Edición visual: color con moderación ---- */
+:root{--hd:#163d2b;--hd2:#1f5239;--acc:#2f7a55;--acc2:#27664a;--berry:#c8364f;
+  --c-ph:#7c4dff;--c-tds:#0f8f86;--c-sol:#e07a1f;--c-amb:#d4a017;--c-agua:#2f78d4;--c-vol:#3a8fd9;--c-ec:#11a39a;--c-bomba:#5b7c99;--c-ent:#4a90b8}
+body{background:linear-gradient(180deg,#e8efe9 0,var(--bg) 260px) no-repeat,var(--bg)}
+header{background:var(--hd);border-bottom:0;color:#fff;box-shadow:0 2px 10px rgba(0,0,0,.15)}
+header h1{color:#fff;letter-spacing:.2px}header small{color:#a9cdb8}
+.brand::before{content:'';width:10px;height:30px;border-radius:3px;background:linear-gradient(var(--berry),#e8768a);display:block}
+.who{color:#cfe2d6}.chip{border-color:rgba(255,255,255,.3);color:#fff}
+header button.sec,#salir{background:transparent;color:#fff;border-color:rgba(255,255,255,.35)}header button.sec:hover,#salir:hover{background:rgba(255,255,255,.1)}
+#tabs button{color:#b9d6c5;font-weight:600}#tabs button:hover{color:#fff}
+#tabs button.on{color:#fff;border-bottom:3px solid #8fd6ad}
+h2{display:flex;align-items:center;gap:8px}h2::before{content:'';width:4px;height:18px;border-radius:2px;background:var(--acc)}
+.card{border-radius:12px;box-shadow:0 1px 2px rgba(16,40,28,.06),0 6px 18px -10px rgba(16,40,28,.18)}
+#ests>.card{border-top:4px solid var(--acc)}
+#ests{grid-template-columns:repeat(auto-fill,minmax(340px,1fr))}
+.vals span{position:relative;background:var(--card);border:1px solid var(--line);border-left:4px solid var(--c,var(--acc));padding:8px 10px 8px 11px}
+.vals span>span{border:0;padding:0;background:none}
+.vals span{color:var(--c,var(--mut));font-weight:600;letter-spacing:.02em}
+.vals b{color:var(--ink);font-size:22px}
+.vals>span:nth-child(1){--c:var(--c-ph)}.vals>span:nth-child(2){--c:var(--c-tds)}.vals>span:nth-child(3){--c:var(--c-sol)}
+.vals>span:nth-child(4){--c:var(--c-amb)}.vals>span:nth-child(5){--c:var(--c-agua)}.vals>span:nth-child(6){--c:var(--c-vol)}
+.vals>span:nth-child(7){--c:var(--c-ec)}.vals>span:nth-child(8){--c:var(--c-bomba)}.vals>span:nth-child(9){--c:var(--c-ent)}
+.tag{border-radius:20px;padding:2px 10px}
+.tag.ok{background:#d9f2e3;color:#16613a}.tag.warn{background:#fde3e6;color:#a3243a}.tag.wait{background:#fff1cc;color:#7a5500}
+button{border-radius:8px;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+button.red{background:var(--berry);border-color:var(--berry)}
+.gridc .card{border-top:3px solid var(--k,var(--acc))}
+.gridc .card:nth-child(6n+1){--k:var(--c-agua)}.gridc .card:nth-child(6n+2){--k:var(--c-tds)}.gridc .card:nth-child(6n+3){--k:var(--c-ph)}
+.gridc .card:nth-child(6n+4){--k:var(--c-sol)}.gridc .card:nth-child(6n+5){--k:var(--c-ec)}.gridc .card:nth-child(6n+6){--k:var(--c-amb)}
+.pane[data-p="calibracion"] .card>h3{color:var(--hd2)}
+.pane[data-p="calibracion"] .card{border-left:4px solid var(--acc)}
+.tb th{background:var(--tint)}
+.tb tr:hover td{background:var(--tint)}
+.bar i{background:linear-gradient(90deg,var(--acc),#5fbf8c)}
+.foot{color:#7a8a82}
+@media(prefers-color-scheme:dark){:root{--hd:#0f2419;--hd2:#8fd6ad}body{background:var(--bg)}.vals span{background:var(--tint)}
+  .tag.ok{background:#1e3a2b;color:#a9e2c1}.tag.warn{background:#3d1f22;color:#ffb3bf}.tag.wait{background:#3a3017;color:#ffe08a}}
 </style></head><body>
 <header><div class="brand"><div class="logo"></div><div><h1>Estación hidropónica</h1><small>Cultivo de frutilla · NFT</small></div></div><div class="who"><span class="chip" id="rolTag"></span><span id="quien"></span> <button class="sec hide" id="salir" onclick="auth.signOut()">Salir</button></div><nav id="tabs" class="hide"></nav></header>
 <main>
@@ -1031,7 +1069,7 @@ const inicioDe=st=>$('h_ini')?.checked?((acumDe(st)?.inicio||0)*1000):0;
 const enItem=(it,ms)=>ms>=inicioDe(estDe(it))&&(it[0]==='e'||contratosLote(it[1]).some(c=>ms>=c.fechaInicio&&ms<=c.fechaFin));
 
 let tH=null, charts=[], evChart=null, evDatos=[], evRango=[0,0], cargaN=0;
-const PAL=['#d62f4b','#2f6b4a','#2563eb','#e08a00','#3b6fd4','#8a3fb5','#0d9488','#9a6b3c'];
+const PAL=['#2f7a55','#c8364f','#2563eb','#e08a00','#3b6fd4','#8a3fb5','#0d9488','#9a6b3c'];
 function cargarHist(){
   const items=itemsSel(), [a,b]=rango('hd','hh'), vsel=$('hvar').value, n=++cargaN;
   const sts=[...new Set(items.map(estDe))];
