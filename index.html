@@ -180,18 +180,15 @@ button.red{background:var(--berry);border-color:var(--berry)}
       <div id="prPuntos" class="tbw" style="margin-top:8px"></div></div>
     <div class="card"><h3>Agua del tanque</h3>
       <details class="ayuda"><summary>Ver ayuda</summary><p class="mut">Primero calibra el sensor de nivel (arriba) y pon la manguera en el tanque, con la punta a 1–2 cm del fondo. Esta calibración: <b>1)</b> con el tanque vacío comprueba que el sensor mida la presión atmosférica (0 cm). Si marca agua (más de 0,5 cm), <b>no vale</b> y se cancela; si marca un poco por debajo de 0 (hasta −3 cm) es el cero del sensor que se corrió y se corrige solo. <b>2)</b> Abre la electroválvula, cuenta los litros con el caudalímetro 1 y a la par registra la altura del sensor. <b>3)</b> Al llegar cierra, espera 3 minutos y guarda la relación litros ↔ altura. <b>Vacía el tanque antes.</b></p></details>
-      <label>Litros a ingresar (volumen de trabajo del tanque)<input id="cal_l" type="number" value="25" min="5"></label>
+      <label>¿Cómo está el tanque?<select id="cal_modo" onchange="pintarCal()"><option value="vacio">Vacío (calibración completa)</option><option value="agua">Con agua: recalibrar con el caudalímetro (el sensor marca mal)</option></select></label>
+      <label>Volumen de trabajo del tanque (L)<input id="cal_l" type="number" value="25" min="5" oninput="pintarCal()"></label>
+      <div id="calAguaCon" class="hide">
+        <p class="mut" style="margin:2px 0 6px">1) Mira cuánto marca la estación. 2) Saca agua con un recipiente y cuenta los litros. 3) La estación completa lo que falta contando con el caudalímetro y, con eso, se recalibra. 4) Al final confirmas si se ve bien.</p>
+        <div class="row"><label>Litros que había (medidos por ti)<input id="cal_hab" type="number" step="0.1" min="0" oninput="pintarCal()"></label>
+          <label>Litros que sacaste<input id="cal_sac" type="number" step="0.1" min="0" value="0" oninput="pintarCal()"></label></div>
+        <p id="calCalc" class="mut" style="margin:2px 0 8px"></p></div>
       <div class="row"><button onclick="calAgua('iniciar')">Iniciar</button><button class="red" onclick="calAgua('cancelar')">Cancelar</button></div>
       <div id="calAguaEst" style="margin-top:10px"></div></div>
-    <div class="card" id="volCard"><h3>Volumen real del tanque</h3>
-      <details class="ayuda"><summary>Ver ayuda</summary><p class="mut">Úsalo cuando la estación marque un volumen distinto del que ves (por ejemplo, marca 25 L pero el tanque tiene más). Pasa porque el aire de la manguera del sensor de nivel se va perdiendo con los días: el sensor marca menos agua de la que hay y la válvula vuelve a llenar. Dile cuántos litros hay de verdad: la estación apaga la bomba del tanque, espera 3 a 6 min a que el agua de los canales vuelva, y corrige el sensor. Si marcas la casilla, después completa hasta el volumen de trabajo <b>contando los litros con el caudalímetro de entrada</b>. Si cambias de manguera o la diferencia es muy grande, mejor recalibra el sensor de nivel.</p></details>
-      <div id="volEstado" style="margin:6px 0 10px"></div>
-      <label>¿Cómo lo mediste?<select id="vol_modo" onchange="pintarCalVol()"><option value="litros">Sé cuántos litros hay (los saqué con un recipiente y los volví a echar)</option><option value="regla">Medí la altura del agua con una regla, desde el fondo</option></select></label>
-      <label id="vol_lLab">Litros que tiene el tanque ahora<input id="vol_l" type="number" step="0.1" min="0" oninput="pintarCalVol()"></label>
-      <label id="vol_cmLab" class="hide">Altura del agua desde el fondo (cm)<input id="vol_cm" type="number" step="0.1" min="0" oninput="pintarCalVol()"></label>
-      <p id="volCalc" class="mut" style="margin:2px 0 8px"></p>
-      <label class="chk"><input type="checkbox" id="vol_llenar" onchange="pintarCalVol()">Después, completar hasta el volumen de trabajo con el caudalímetro</label>
-      <div class="row" style="margin-top:8px"><button onclick="volCorregir()">Corregir volumen</button><button class="red" onclick="volCancelar()">Cancelar</button></div></div>
     <div class="card" style="grid-column:1/-1"><h3>Bombas peristálticas (A, B, C y pH)</h3>
       <details class="ayuda"><summary>Ver ayuda</summary><p class="mut">Mide cuántos mL entrega cada bomba por segundo, para saber cuánto líquido pasa al tanque en cada dosis. Pon la salida de la manguera en un recipiente graduado (probeta o jeringa), no en el tanque. Mientras calibras, el control automático se pausa.</p></details>
       <label style="max-width:320px">Bomba<select id="cn_b" onchange="pintarCalB()"><option value="0">Nutriente A</option><option value="1">Nutriente B</option><option value="2">Nutriente C</option><option value="3">Bomba de pH</option></select></label>
@@ -399,7 +396,7 @@ function cardEst(i,adm){
     <span class="tag ${enLinea(e)?'ok':'warn'}">${enLinea(e)?'En línea':'Sin conexión'}</span> <span class="tag">${c.activa?'Activa':'Inactiva'}</span>${adm&&c.activa&&!Object.values(lotes).some(l=>l.estacionId===i&&l.estado==='ocupado')?` <button class="sec" style="padding:4px 10px" onclick="desactivarSinLote('${i}')">Desactivar</button>`:''}
     <div class="vals"><span>pH<br><b>${f(s.pH,2)}</b></span><span>TDS ppm<br><b>${f(s.TDS,0)}</b>${s.TdsSensorOk===false?'<br><small style="color:var(--bad)">revisar sonda</small>':''}</span><span>Solución °C<br><b>${f(s.Temperatura1,1)}</b></span>
     <span>Ambiente °C<br><b>${f(s.Temperatura2,1)}</b></span><span>Agua cm<br><b>${f(s.Altura,1)}</b>${s.NivelReposo===undefined?'':`<br><small class="mut">${s.NivelReposo?'en reposo':'en movimiento'}</small>`}</span><span>Volumen L<br><b>${f(s.Litros,0)}</b></span><span>Conduct. <span style="text-transform:none">µS/cm</span><br><b>${f(s.Conductividad,0)}</b></span><span>Salida bomba L/min<br><b>${f(s.Flujo,2)}</b></span><span>Entrada tanque L/min<br><b>${f(s.Flujo2,2)}</b></span></div>
-    ${e.estado?.calibVol?.bloqueado?`<p class="mut" style="color:var(--bad)"><b>No vuelve a llenar:</b> entró mucha agua en 24 h; el sensor de nivel puede estar corrido. Confirma el volumen real en Ajustes y calibración.</p>`:''}
+    ${e.estado?.calibVol?.bloqueado?`<p class="mut" style="color:var(--bad)"><b>No vuelve a llenar:</b> entró mucha agua en 24 h; el sensor de nivel puede estar corrido. Recalíbralo con el caudalímetro en Ajustes y calibración → Agua del tanque.</p>`:''}
     ${s.HistPendientes>0?`<p class="mut">${s.HistPendientes} registros del historial esperando internet (se envían solos)</p>`:''}
     <p class="mut">Cultivo: ${c.cultivo||'—'} · ${c.modo==='manual'?'Manual':'Automático'}<br>Última acción: ${e.estado?.ultimaAccion||'—'}</p>
     <div style="display:flex;gap:4px;flex-wrap:wrap">${P.map(([k,n])=>`<span class="tag ${eb[k]?'ok':''}">${n} ${eb[k]?'ON':'OFF'}</span>`).join('')}</div>
@@ -767,11 +764,19 @@ function pintarCal(){
   const aut=Object.keys(ests).filter(i=>hab[i]), sig=JSON.stringify(aut.map(i=>[i,nombreEst(i)])), sel=$('csel');
   if(sig!==sigCal){sigCal=sig;const cur=sel.value;sel.innerHTML=aut.map(i=>`<option value="${i}">${esc(nombreEst(i))}</option>`).join('')||'<option value="">Sin estaciones autorizadas</option>';if(aut.includes(cur))sel.value=cur}
   const e=ests[sel.value]||{}, c=e.estado?.calibAgua||{}, f=(v,d)=>v!==undefined?Number(v).toFixed(d):'--';
-  $('calAguaEst').innerHTML=c.fase==='verificando'
+  const conAgua=$('cal_modo').value==='agua';$('calAguaCon').classList.toggle('hide',!conAgua);
+  if(conAgua){const q=calQuedan(), tot=parseFloat($('cal_l').value)||25, s=e.sensores||{};
+    $('calCalc').innerHTML=`La estación marca ahora <b>${f(s.Litros,1)} L</b>.`+(q>=0?` Quedan <b>${f(q,1)} L</b> → faltan <b>${f(tot-q,1)} L</b> que se contarán con el caudalímetro.`:'')}
+  const v=e.estado?.calibVol;
+  $('calAguaEst').innerHTML=(c.confPend?`<div class="aviso"><b>¿Se ve bien?</b> Después de la recalibración la estación marca <b>${f(c.litrosAhora,1)} L</b>${c.litrosAntes!==undefined?` (con la calibración anterior marcaría ${f(c.litrosAntes,1)} L)`:''}. Mira el tanque: ¿tiene más o menos esa cantidad?
+      <div class="row" style="margin-top:8px"><button onclick="calConfirmar(true)">Sí, se ve bien</button><button class="sec" onclick="calConfirmar(false)">No, volver a la anterior</button></div></div>`:'')
+    +(v?`<p class="mut" style="margin:6px 0">Agua que entró por la válvula en 24 h: <b>${f(v.litros24h,1)} L</b> (tope ${f(v.tope24h,0)} L)${v.bloqueado?' <span class="tag warn">tope alcanzado: no vuelve a llenar hasta recalibrar</span>':''}.</p>`:'')
+    +(c.fase==='asentando'?`<span class="tag wait">Esperando el nivel en reposo · ${c.esperaSeg||0} s</span><p class="mut">Bomba del tanque apagada: el agua de los canales vuelve al tanque (3 a 6 min). Después se abre la válvula.</p>`:'')
+    +(c.fase==='verificando'
     ?`<span class="tag wait">Verificando el tanque vacío</span><p class="mut">Con el tanque vacío la manguera está al aire: el sensor debe medir la presión atmosférica (0 cm ± 0,5). Si no, la calibración no vale y se cancela sin abrir la válvula.</p>`
     :(c.fase==='llenando'||c.fase==='esperando')
-    ?`<span class="tag wait">${c.fase==='llenando'?'Llenando':'Esperando 3 min'}</span><div class="bar"><i style="width:${Math.min(100,(c.litros||0)/(c.objetivo||25)*100)}%"></i></div><p class="mut">${f(c.litros,1)} de ${f(c.objetivo,0)} L</p>`
-    :`<p class="mut">${c.ok?`Última calibración: ${f(c.lRef,0)} L = <b>${f(c.hRef,1)} cm de agua</b> (${f(c.cmPorLitro,3)} cm por litro). Ahora: ${f(c.altura,1)} cm.`:'Aún sin calibrar.'}${c.msg?`<br>Resultado: ${esc(c.msg)}`:''}</p>${c.ok&&c.nivelLleno!==undefined?`<p class="mut"><span class="tag ok">Aplicado</span> Tanque de <b>${f(c.lRef,0)} L</b>: lleno a ${f(c.nivelLleno,1)} cm de agua · llenar desde ${f(c.nivelBajo,1)} cm (85 %) · vacío ${f(c.nivelVacio,1)} cm (30 %). Las dosis se calculan para ${f(c.lRef,0)} L.</p>`:''}`;
+    ?`<span class="tag wait">${c.fase==='llenando'?'Llenando':'Esperando 3 min'}</span><div class="bar"><i style="width:${Math.min(100,(c.litros||0)/(c.objetivo||25)*100)}%"></i></div><p class="mut">${f(c.litros,1)} de ${f(c.objetivo,1)} L contados por el caudalímetro${c.l0>0?` (el tanque tenía ${f(c.l0,1)} L)`:''}</p>`
+    :`<p class="mut">${c.ok?`Última calibración: ${f(c.lRef,0)} L = <b>${f(c.hRef,1)} cm de agua</b> (${f(c.cmPorLitro,3)} cm por litro). Ahora: ${f(c.altura,1)} cm.`:'Aún sin calibrar.'}${c.msg?`<br>Resultado: ${esc(c.msg)}`:''}</p>${c.ok&&c.nivelLleno!==undefined?`<p class="mut"><span class="tag ok">Aplicado</span> Tanque de <b>${f(c.lRef,0)} L</b>: lleno a ${f(c.nivelLleno,1)} cm de agua · llenar desde ${f(c.nivelBajo,1)} cm (85 %) · vacío ${f(c.nivelVacio,1)} cm (30 %). Las dosis se calculan para ${f(c.lRef,0)} L.</p>`:''}`);
   sincronizarNivelesCal(sel.value,c);
   pintarCalB();
 }
@@ -786,10 +791,22 @@ function sincronizarNivelesCal(i,c){
   db.ref('/estaciones/'+i+'/programa').update({ver:Date.now(),calAguaVer:c.aplicadoVer,litrosTanque:+(+c.lRef).toFixed(1),
     nivelLlenoCm:+(+c.nivelLleno).toFixed(1),nivelBajoCm:+(+c.nivelBajo).toFixed(1),nivelVacioCm:+(+c.nivelVacio).toFixed(1)})
     .then(()=>{log(`Programación: tanque de ${(+c.lRef).toFixed(0)} L y niveles tomados de la calibración del agua`,'estacion',i);if($('psel').value===i)cargarProg()})}
+function calQuedan(){const h=parseFloat($('cal_hab').value), x=parseFloat($('cal_sac').value)||0;return h>=0?h-x:NaN}
 function calAgua(o){const i=$('csel').value;if(!i)return;
-  if(o==='iniciar'&&!confirm('Se abrirá la electroválvula y se llenará el tanque. Se asume que el tanque está VACÍO. ¿Continuar?'))return;
-  db.ref('/estaciones/'+i+'/calibracion/agua').set({ver:Date.now(),orden:o,litros:parseFloat($('cal_l').value)||25});
-  log('Calibración de agua: '+(o==='iniciar'?'iniciada':'cancelada'),'estacion',i)}
+  const tot=parseFloat($('cal_l').value)||25, conAgua=$('cal_modo').value==='agua', q=calQuedan();
+  let l0=0;
+  if(o==='iniciar'){
+    if(conAgua){
+      if(!(q>=0)){alert('Escribe los litros que había en el tanque (y los que sacaste).');return}
+      if(tot-q<2){alert(`Quedan ${q.toFixed(1)} L: faltan menos de 2 L para ${tot} L. Saca más agua para que la recalibración sea confiable.`);return}
+      if(!confirm(`Quedan ${q.toFixed(1)} L en el tanque. La estación apagará la bomba del tanque, esperará unos minutos a que el nivel quede quieto y abrirá la electroválvula hasta que el caudalímetro cuente ${(tot-q).toFixed(1)} L. Con eso se recalibra y al final te pedirá confirmar. ¿Continuar?`))return;
+      l0=+q.toFixed(2)}
+    else if(!confirm('Se abrirá la electroválvula y se llenará el tanque. Se asume que el tanque está VACÍO. ¿Continuar?'))return}
+  db.ref('/estaciones/'+i+'/calibracion/agua').set({ver:Date.now(),orden:o,litros:tot,l0});
+  log('Calibración de agua: '+(o==='iniciar'?(conAgua?`recalibración con agua (${l0} L, completa hasta ${tot} L)`:'iniciada'):'cancelada'),'estacion',i)}
+function calConfirmar(ok){const i=$('csel').value;if(!i)return;
+  db.ref('/estaciones/'+i+'/calibracion/agua').set({ver:Date.now(),orden:ok?'confirmar':'rechazar'});
+  log(ok?'Recalibración del tanque confirmada a ojo':'Recalibración del tanque rechazada: vuelve la anterior','estacion',i)}
 // ---- Bombas peristálticas: 1) purga  2) confirmación  3) medición cronometrada  4) mL recolectados ----
 const NB=['Nutriente A','Nutriente B','Nutriente C','Bomba de pH'];
 const purgada={};                     // 'est|bomba' -> true cuando el usuario confirma la purga
@@ -827,7 +844,6 @@ function pintarCalB(){
   pintarCalPh();pintarCalTds();
   pintarCalFlujo();
   pintarCalPres();
-  pintarCalVol();
   // Tabla de bombas: promedio de las últimas 3 mediciones y repetibilidad
   const nu=e.calibracion?.nutri||{};
   $('cnTabla').innerHTML=`<table class="tb"><tr><th>Bomba</th><th class="n">mL/s</th><th class="n">mL/min</th><th class="n">Mediciones</th><th class="n">Variación</th><th>Líquido</th></tr>`+NB.map((n,k)=>{const x=nu['Bomba'+(k+1)];
@@ -1017,33 +1033,6 @@ function pintarCalPres(){
     +pts.map((p,k)=>`<tr><td>${k+1}</td><td class="n">${f(p.cm,1)} cm</td><td class="n">${f(p.raw,0)}</td></tr>`).join('')+'</table>'
     +(c.midiendo&&c.estab?`<span class="tag wait">Esperando que se asiente… ${c.estabSeg||0} s</span> <span class="mut">varía ${f(c.estabVar,0)} cuentas en 20 s (quieto: menos de ${f(c.estabUmbral,0)}; mínimo 60 s, máximo 4 min). No muevas la manguera.</span><div class="bar"><i style="width:${Math.min(100,(c.estabSeg||0)/60*100)}%"></i></div>`:c.midiendo?`<span class="tag wait">Midiendo… ${c.n||0}/${c.obj||30}</span><div class="bar"><i style="width:${(c.n||0)/(c.obj||30)*100}%"></i></div>`:'')
     +(c.msg?`<p class="mut" style="margin:6px 0">Estación: ${esc(c.msg)}</p>`:'');
-}
-// ---- Volumen real del tanque: corrige la deriva del sensor de nivel con un volumen medido a mano ----
-function volLitrosPedidos(){const i=$('csel').value, ca=ests[i]?.estado?.calibAgua||{};
-  if($('vol_modo').value==='regla'){const cm=parseFloat($('vol_cm').value);return cm>=0&&ca.cmPorLitro>0?cm/ca.cmPorLitro:NaN}
-  return parseFloat($('vol_l').value)}
-function volCorregir(){const i=$('csel').value;if(!i)return;
-  const ca=ests[i]?.estado?.calibAgua||{}, L=volLitrosPedidos(), lt=+ca.lRef||+ests[i]?.programa?.litrosTanque||25, llenar=$('vol_llenar').checked;
-  if(!ca.ok){alert('Primero calibra el agua del tanque.');return}
-  if(!(L>=0)){alert($('vol_modo').value==='regla'?'Escribe la altura del agua en cm.':'Escribe los litros que tiene el tanque.');return}
-  if(!confirm(`El tanque tiene ${L.toFixed(1)} L. La estación apagará la bomba del tanque unos minutos, corregirá el sensor de nivel`+(llenar&&L<lt?` y luego completará ${(lt-L).toFixed(1)} L con el caudalímetro hasta ${lt.toFixed(0)} L`:'')+'. ¿Continuar?'))return;
-  db.ref('/estaciones/'+i+'/calibracion/volumen').set({ver:Date.now(),orden:'ajustar',litros:+L.toFixed(2),llenar});
-  log(`Volumen real indicado: ${L.toFixed(1)} L${llenar?' (completar con el caudalímetro)':''}`,'estacion',i)}
-function volCancelar(){const i=$('csel').value;if(!i)return;db.ref('/estaciones/'+i+'/calibracion/volumen').set({ver:Date.now(),orden:'cancelar'})}
-function pintarCalVol(){
-  if(!$('volEstado'))return;
-  const i=$('csel').value, e=ests[i]||{}, v=e.estado?.calibVol, ca=e.estado?.calibAgua||{}, s=e.sensores||{}, f=(x,d)=>x===undefined||x===null||isNaN(x)?'--':Number(x).toFixed(d);
-  const regla=$('vol_modo').value==='regla';$('vol_lLab').classList.toggle('hide',regla);$('vol_cmLab').classList.toggle('hide',!regla);
-  const L=volLitrosPedidos(), lt=+ca.lRef||25;
-  $('volCalc').innerHTML=(regla&&ca.cmPorLitro>0&&$('vol_cm').value?`${f($('vol_cm').value,1)} cm ÷ ${f(ca.cmPorLitro,3)} cm por litro = <b>${f(L,1)} L</b>. `:'')
-    +(L>=0&&s.Litros!==undefined?`La estación marca ${f(s.Litros,1)} L: diferencia <b>${L-s.Litros>0?'+':''}${f(L-s.Litros,1)} L</b>.`:'')
-    +($('vol_llenar').checked&&L>=0&&L<lt?` Luego entran ${f(lt-L,1)} L contados con el caudalímetro.`:'');
-  if(!v){$('volEstado').innerHTML='<span class="mut">La estación aún no informa esta función (llega con el firmware nuevo).</span>';return}
-  const vivo=v.fase==='esperando'?`<span class="tag wait">Esperando el nivel en reposo · ${v.esperaSeg||0} s</span> <span class="mut">bomba del tanque apagada (3 a 6 min)</span>`
-    :v.fase==='llenando'?`<span class="tag wait">Completando con el caudalímetro</span> <b>${f(v.entrando,1)} de ${f(v.objetivo,1)} L</b><div class="bar"><i style="width:${Math.min(100,(v.entrando||0)/(v.objetivo||1)*100)}%"></i></div>`:'';
-  $('volEstado').innerHTML=vivo+`<p class="mut" style="margin:6px 0">Agua que entró por la válvula en 24 h: <b>${f(v.litros24h,1)} L</b> de un tope de ${f(v.tope24h,0)} L${v.bloqueado?' <span class="tag warn">tope alcanzado: no vuelve a llenar hasta que confirmes el volumen</span>':''}.`
-    +(v.nCorr?` Correcciones hechas: ${v.nCorr} · la última movió el sensor ${v.ultCm>0?'+':''}${f(v.ultCm,1)} cm${v.ultT?' el '+fFecha(v.ultT*1000):''}.`:'')+`</p>`
-    +(v.msg?`<p class="mut" style="margin:4px 0">Estación: ${esc(v.msg)}</p>`:'');
 }
 function borrarMedidas(){const i=$('csel').value, b=+$('cn_b').value;
   if(confirm(`¿Borrar la calibración de ${NB[b]}?`)){db.ref('/estaciones/'+i+'/calibracion/nutri/Bomba'+(b+1)).remove();log(`Calibración de ${NB[b]} borrada`,'estacion',i)}}
